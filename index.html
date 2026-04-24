@@ -1,0 +1,1209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Last Stand — A Zombie Outbreak Story</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #000; overflow: hidden; font-family: Georgia, serif; user-select: none; }
+canvas { display: block; cursor: pointer; }
+#ui {
+  position: fixed; bottom: 0; left: 0; right: 0; height: 100px;
+  background: rgba(5,5,5,0.96); border-top: 1px solid #333;
+  display: none; align-items: center; padding: 8px 10px; gap: 8px;
+}
+#ui.show { display: flex; }
+#stats {
+  min-width: 160px; padding-right: 12px; border-right: 1px solid #333; margin-right: 4px;
+  display: flex; flex-direction: column; gap: 3px; font-family: 'Courier New', monospace;
+}
+.sBtn {
+  background: #111; border: 2px solid #333; color: #ccc;
+  padding: 6px 10px; cursor: pointer; border-radius: 4px;
+  text-align: center; min-width: 100px; transition: all 0.1s;
+  font-family: 'Courier New', monospace;
+}
+.sBtn:hover { background: #1c1c1c; border-color: #555; }
+.sBtn.sel { border-color: #ffd700; background: #1a1a00; }
+.sBtn.cant { opacity: 0.35; cursor: not-allowed; }
+.sBtn .n { font-size: 13px; font-weight: bold; }
+.sBtn .c { font-size: 11px; color: #ffd700; }
+.sBtn .d { font-size: 10px; color: #888; }
+#dialog {
+  position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.7); z-index: 10;
+}
+#dialog.show { display: flex; }
+#dialogBox {
+  background: #0a0a0a; border: 1px solid #555;
+  padding: 30px 40px; border-radius: 8px; max-width: 560px;
+  text-align: center; box-shadow: 0 0 60px rgba(200,50,50,0.3);
+}
+#dialogBox h2 { color: #fff; font-size: 30px; margin-bottom: 6px; letter-spacing: 2px; }
+#dialogBox .sub { color: #888; font-size: 14px; margin-bottom: 18px; font-style: italic; }
+#dialogBox .story { color: #ccc; font-size: 15px; line-height: 1.8; margin-bottom: 24px; white-space: pre-line; }
+#dialogBox button {
+  padding: 10px 28px; font-size: 15px; cursor: pointer;
+  background: #1a3a1a; border: 2px solid #4a9a4a; color: #8ce88c;
+  border-radius: 4px; margin: 4px; font-family: Georgia, serif; letter-spacing: 1px;
+}
+#dialogBox button:hover { background: #254a25; }
+#dialogBox button.danger { background: #3a1a1a; border-color: #9a4a4a; color: #e88c8c; }
+#dialogBox button.danger:hover { background: #4a2525; }
+#waveMsg {
+  position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+  font-size: 26px; letter-spacing: 3px; font-weight: bold;
+  text-shadow: 0 0 15px #000, 0 0 30px #000; pointer-events: none;
+  display: none; z-index: 5;
+}
+#hud {
+  position: fixed; top: 10px; right: 10px;
+  color: #ccc; font-size: 13px; text-align: right;
+  background: rgba(0,0,0,0.75); padding: 10px 14px; border-radius: 4px;
+  border: 1px solid #333; display: none; line-height: 1.7;
+  font-family: 'Courier New', monospace; min-width: 150px;
+}
+#hud.show { display: block; }
+#topbar {
+  position: fixed; top: 0; left: 0; right: 0; height: 40px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.95), rgba(0,0,0,0.3));
+  color: #ccc; padding: 10px 20px; font-size: 13px;
+  display: none; justify-content: space-between; align-items: center;
+  z-index: 3; font-family: 'Courier New', monospace;
+}
+#topbar.show { display: flex; }
+.day { color: #cc3333; font-weight: bold; letter-spacing: 2px; font-size: 14px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="topbar">
+  <span class="day" id="dayText">☣ DAY 0</span>
+  <span id="statusText" style="color:#888"></span>
+</div>
+<div id="hud"></div>
+<div id="waveMsg"></div>
+<div id="ui"></div>
+<div id="dialog">
+  <div id="dialogBox">
+    <h2 id="dTitle"></h2>
+    <div class="sub" id="dSub"></div>
+    <div class="story" id="dStory"></div>
+    <div id="dBtns"></div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════
+// SETUP
+// ══════════════════════════════════════════════════════════════════════════
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+// ══════════════════════════════════════════════════════════════════════════
+// WORLD MAP DATA
+// ══════════════════════════════════════════════════════════════════════════
+const MAP_W = 3200, MAP_H = 1600;
+function ll(lon, lat) { return { x: (lon+180)/360*MAP_W, y: (90-lat)/180*MAP_H }; }
+function llP(pairs) { return pairs.map(([lo,la]) => ll(lo,la)); }
+
+const CONTINENTS = [
+  { color:'#3d5c2a', b:'#2a4020', pts: llP([
+    [-5,36],[10,37],[25,37],[32,31],[37,22],[42,15],[44,12],[50,11],[52,8],
+    [45,0],[42,-12],[40,-18],[35,-26],[28,-34],[18,-35],[12,-32],[6,-25],
+    [2,-15],[-2,-5],[-5,0],[-8,4],[-12,8],[-15,12],[-17,15],[-12,22],[-5,28],[0,30],[-5,36]
+  ])},
+  { color:'#3a6030', b:'#284520', pts: llP([
+    [-10,36],[-8,38],[-9,44],[-6,44],[-2,48],[2,51],[5,51],[8,55],[10,55],
+    [12,56],[18,60],[25,65],[28,70],[20,72],[15,70],[10,63],[5,58],[2,55],
+    [0,52],[-2,50],[2,44],[5,43],[12,44],[14,41],[12,38],[8,38],[6,36],[-2,36],[-10,36]
+  ])},
+  { color:'#406830', b:'#2c4a20', pts: llP([
+    [26,42],[32,37],[36,37],[40,36],[44,38],[50,40],[55,42],[60,44],[65,42],
+    [70,38],[72,34],[70,28],[72,20],[78,15],[84,10],[90,8],[95,5],[100,2],
+    [104,0],[108,4],[110,8],[115,20],[120,24],[122,30],[120,36],[126,38],
+    [130,42],[135,44],[140,48],[136,54],[130,58],[120,60],[110,60],[100,60],
+    [90,58],[80,62],[70,60],[60,55],[52,50],[45,50],[38,48],[32,46],[26,42]
+  ])},
+  { color:'#486828', b:'#304820', pts: llP([
+    [-168,60],[-152,58],[-140,60],[-130,54],[-125,50],[-120,48],[-115,50],
+    [-100,50],[-88,48],[-82,46],[-76,44],[-70,44],[-66,46],[-60,46],[-54,50],
+    [-60,58],[-65,60],[-72,65],[-80,68],[-92,68],[-100,68],[-110,70],
+    [-115,68],[-122,64],[-130,58],[-140,60],[-150,60],[-168,60]
+  ])},
+  { color:'#3e6028', b:'#2a4418', pts: llP([
+    [-78,10],[-72,12],[-66,10],[-60,8],[-52,4],[-50,0],[-50,-4],[-42,-14],
+    [-42,-28],[-50,-32],[-55,-35],[-60,-40],[-64,-42],[-65,-52],[-68,-54],
+    [-70,-52],[-72,-46],[-74,-40],[-72,-32],[-70,-22],[-75,-14],[-78,-4],[-80,2],[-78,10]
+  ])},
+  { color:'#4e6a2a', b:'#344820', pts: llP([
+    [114,-22],[118,-20],[122,-18],[126,-16],[130,-14],[136,-14],[140,-16],
+    [144,-20],[148,-22],[152,-26],[154,-28],[152,-32],[150,-36],[146,-38],
+    [142,-38],[138,-36],[134,-34],[130,-34],[126,-34],[122,-34],[116,-30],[112,-26],[114,-22]
+  ])},
+];
+
+// Cities on the world map. `day` = when they come under threat.
+const WORLD_CITIES = [
+  { id:'kinshasa', name:'Kinshasa', lon:18, lat:-4,  status:'attacked', day:0  },
+  { id:'nairobi',  name:'Nairobi',  lon:37, lat:-1,  status:'safe',     day:3  },
+  { id:'lagos',    name:'Lagos',    lon:3,  lat:6,   status:'safe',     day:5  },
+  { id:'cairo',    name:'Cairo',    lon:31, lat:30,  status:'safe',     day:8  },
+  { id:'istanbul', name:'Istanbul', lon:28, lat:41,  status:'safe',     day:12 },
+  { id:'rome',     name:'Rome',     lon:12, lat:42,  status:'safe',     day:15 },
+  { id:'delhi',    name:'Delhi',    lon:77, lat:28,  status:'safe',     day:18 },
+  { id:'london',   name:'London',   lon:-1, lat:51,  status:'safe',     day:21 },
+  { id:'tokyo',    name:'Tokyo',    lon:139,lat:35,  status:'safe',     day:25 },
+  { id:'newyork',  name:'New York', lon:-74,lat:40,  status:'safe',     day:28 },
+  { id:'saopaulo', name:'São Paulo',lon:-46,lat:-23, status:'safe',     day:30 },
+  { id:'sydney',   name:'Sydney',   lon:151,lat:-33, status:'safe',     day:34 },
+];
+WORLD_CITIES.forEach(c => Object.assign(c, ll(c.lon, c.lat)));
+
+// ══════════════════════════════════════════════════════════════════════════
+// CITY DEFENSE DATA
+// ══════════════════════════════════════════════════════════════════════════
+const TILE = 50;
+const GRID_W = 20, GRID_H = 12;
+
+const CITY_DEF = {
+  kinshasa: {
+    name:'Kinshasa', country:'DR Congo', pop:'17 million',
+    flavor:"The outbreak started here. Three blocks from Mama Yemo Hospital.\nStreets choked with smoke. Screams from every alley.\nHold the line. Buy time for the evacuation.",
+    waypoints:[{col:20,row:2},{col:14,row:2},{col:14,row:5},{col:4,row:5},{col:4,row:8},{col:14,row:8},{col:14,row:11},{col:-1,row:11}],
+    waves:6, diff:1.0,
+  },
+  nairobi: {
+    name:'Nairobi', country:'Kenya', pop:'4.9 million',
+    flavor:"The infected arrived from the south at dawn.\nThe Kenya Defence Force has set up checkpoints.\nProtect the evacuation corridor to the airport.",
+    waypoints:[{col:20,row:5},{col:10,row:5},{col:10,row:2},{col:4,row:2},{col:4,row:8},{col:9,row:8},{col:9,row:11},{col:-1,row:11}],
+    waves:8, diff:1.2,
+  },
+  lagos: {
+    name:'Lagos', country:'Nigeria', pop:'15 million',
+    flavor:"21 million souls crammed between lagoon and sea.\nThe horde came through the markets.\nStreets are narrow. Keep them bottlenecked.",
+    waypoints:[{col:20,row:8},{col:14,row:8},{col:14,row:2},{col:9,row:2},{col:9,row:5},{col:4,row:5},{col:4,row:11},{col:-1,row:11}],
+    waves:8, diff:1.35,
+  },
+  cairo: {
+    name:'Cairo', country:'Egypt', pop:'21 million',
+    flavor:"The pyramids watch over a dying city.\nAncient streets, narrow and winding, hide the infected.\nThe Nile cannot stop what is already across it.",
+    waypoints:[{col:20,row:2},{col:14,row:2},{col:14,row:8},{col:4,row:8},{col:4,row:5},{col:9,row:5},{col:9,row:11},{col:-1,row:11}],
+    waves:9, diff:1.5,
+  },
+  istanbul: {
+    name:'Istanbul', country:'Türkiye', pop:'15 million',
+    flavor:"Where two continents meet, the dead do not stop.\nThe Bosphorus burns with abandoned ships.\nGuard the bridges. They are all that remains.",
+    waypoints:[{col:20,row:5},{col:14,row:5},{col:14,row:2},{col:4,row:2},{col:4,row:8},{col:14,row:8},{col:14,row:11},{col:-1,row:11}],
+    waves:9, diff:1.65,
+  },
+  rome: {
+    name:'Rome', country:'Italy', pop:'2.8 million',
+    flavor:"The Eternal City. It was never meant to end like this.\nThe Vatican has fallen silent.\nHold them at the Colosseum.",
+    waypoints:[{col:20,row:8},{col:9,row:8},{col:9,row:2},{col:4,row:2},{col:4,row:5},{col:14,row:5},{col:14,row:11},{col:-1,row:11}],
+    waves:10, diff:1.8,
+  },
+  delhi: {
+    name:'Delhi', country:'India', pop:'33 million',
+    flavor:"33 million. No army can hold them all.\nEvery street, every rooftop. The infected are everywhere.\nMake them pay for each block.",
+    waypoints:[{col:20,row:2},{col:14,row:2},{col:14,row:8},{col:9,row:8},{col:9,row:5},{col:4,row:5},{col:4,row:11},{col:-1,row:11}],
+    waves:10, diff:2.0,
+  },
+  london: {
+    name:'London', country:'UK', pop:'9 million',
+    flavor:"The Thames is full of the dead.\nParliament stands empty. The King was evacuated hours ago.\nHold the Tower Bridge perimeter until the ferries arrive.",
+    waypoints:[{col:20,row:5},{col:10,row:5},{col:10,row:8},{col:4,row:8},{col:4,row:2},{col:14,row:2},{col:14,row:11},{col:-1,row:11}],
+    waves:11, diff:2.2,
+  },
+  tokyo: {
+    name:'Tokyo', country:'Japan', pop:'37 million',
+    flavor:"The most populous city on Earth — and it is all infected.\nNeon signs flicker over rivers of the dead.\nThe JSDF makes its final stand here.",
+    waypoints:[{col:20,row:8},{col:14,row:8},{col:14,row:5},{col:4,row:5},{col:4,row:2},{col:9,row:2},{col:9,row:11},{col:-1,row:11}],
+    waves:11, diff:2.4,
+  },
+  newyork: {
+    name:'New York', country:'USA', pop:'8 million',
+    flavor:"Manhattan is an island of the dead.\nThe Statue of Liberty is silhouetted against burning skyscrapers.\nThis is humanity's last major city.",
+    waypoints:[{col:20,row:2},{col:9,row:2},{col:9,row:8},{col:14,row:8},{col:14,row:5},{col:4,row:5},{col:4,row:11},{col:-1,row:11}],
+    waves:12, diff:2.6,
+  },
+  saopaulo: {
+    name:'São Paulo', country:'Brazil', pop:'12 million',
+    flavor:"The favelas were overrun in hours.\nHelicopters circle over a sea of infected.\nNo air evac. You hold, or you die.",
+    waypoints:[{col:20,row:5},{col:14,row:5},{col:14,row:11},{col:9,row:11},{col:9,row:8},{col:4,row:8},{col:4,row:2},{col:-1,row:2}],
+    waves:12, diff:2.8,
+  },
+  sydney: {
+    name:'Sydney', country:'Australia', pop:'5 million',
+    flavor:"The last fortress. Oceans were supposed to protect us.\nThey did not.\nIf Sydney falls, humanity is finished.",
+    waypoints:[{col:20,row:2},{col:14,row:2},{col:14,row:5},{col:9,row:5},{col:9,row:8},{col:4,row:8},{col:4,row:11},{col:-1,row:11}],
+    waves:14, diff:3.0,
+  },
+};
+
+// ══════════════════════════════════════════════════════════════════════════
+// SOLDIER TYPES
+// ══════════════════════════════════════════════════════════════════════════
+const SOLDIERS = [
+  { id:'rifle',  name:'Rifleman',  cost:60,  dmg:22,  range:130, rate:45,  color:'#4af', desc:'Standard infantry' },
+  { id:'sniper', name:'Sniper',    cost:160, dmg:85,  range:260, rate:125, color:'#fa6', desc:'Long range' },
+  { id:'mg',     name:'MG Nest',   cost:220, dmg:11,  range:100, rate:7,   color:'#f55', desc:'Rapid fire' },
+  { id:'arty',   name:'Artillery', cost:500, dmg:140, range:320, rate:180, color:'#c6f', desc:'AOE', aoe:70 },
+];
+
+// ══════════════════════════════════════════════════════════════════════════
+// GAME STATE
+// ══════════════════════════════════════════════════════════════════════════
+let screen = 'intro'; // 'intro' | 'worldmap' | 'citydefense' | 'result'
+let introStep = 0;
+let introFade = 0;
+
+const INTRO = [
+  { t:'LAST STAND', s:'', b:'A zombie outbreak story.' },
+  { t:'DAY 0', s:'Kinshasa, DR Congo', b:'A nurse at Mama Yemo Hospital reports patients\nwith unusual aggression and bite wounds.\nShe is the first victim.' },
+  { t:'DAY 3', s:'Central Africa', b:'The WHO declares a Public Health Emergency.\nHospitals overwhelmed. Communications failing.\nThe dead do not stay dead.' },
+  { t:'DAY 9', s:'Worldwide', b:'The infection crosses every ocean.\nBorders close. Governments collapse.\nPanic spreads faster than the virus.' },
+  { t:'DAY 14', s:'UN Rapid Response Command', b:'You command the last organized military force.\nDeploy your soldiers. Defend the remaining cities.\nSave what can be saved.' },
+];
+
+// World map view
+let wCam = { x: MAP_W/2 + 200, y: MAP_H/2, zoom: 0.45 };
+let worldDay = 0;
+let worldTimer = 0;
+
+// City defense state
+let activeCityId = null;
+let city = null;
+let cityGrid = null;
+let cityWaypoints = [];
+let cityOffset = { x:0, y:0 };
+let cityZombies = [], citySoldiers = [], cityBullets = [], cityParticles = [];
+let cityGold = 600, cityWave = 0, cityMaxWaves = 6, cityLives = 20;
+let cityWaveTimer = 0;
+let cityBetweenWaves = true;
+let cityNextWaveDelay = 300;
+let citySpawnQueue = [];
+let citySelected = null;
+let cityResult = null;
+let cityGoldTick = 0;
+let mouseX = 0, mouseY = 0;
+
+// ══════════════════════════════════════════════════════════════════════════
+// DOM REFS
+// ══════════════════════════════════════════════════════════════════════════
+const uiEl = document.getElementById('ui');
+const hudEl = document.getElementById('hud');
+const topbar = document.getElementById('topbar');
+const dayText = document.getElementById('dayText');
+const statusText = document.getElementById('statusText');
+const dlgEl = document.getElementById('dialog');
+const dlgTitle = document.getElementById('dTitle');
+const dlgSub = document.getElementById('dSub');
+const dlgStory = document.getElementById('dStory');
+const dlgBtns = document.getElementById('dBtns');
+const waveMsgEl = document.getElementById('waveMsg');
+
+// ══════════════════════════════════════════════════════════════════════════
+// DIALOG HELPERS
+// ══════════════════════════════════════════════════════════════════════════
+function showDialog(title, sub, story, buttons) {
+  dlgTitle.textContent = title;
+  dlgSub.textContent = sub || '';
+  dlgStory.textContent = story || '';
+  dlgBtns.innerHTML = '';
+  buttons.forEach(b => {
+    const btn = document.createElement('button');
+    btn.textContent = b.label;
+    if (b.danger) btn.className = 'danger';
+    btn.onclick = b.onClick;
+    dlgBtns.appendChild(btn);
+  });
+  dlgEl.classList.add('show');
+}
+function hideDialog() { dlgEl.classList.remove('show'); }
+
+function openCityDialog(cityId) {
+  const def = CITY_DEF[cityId];
+  if (!def) return;
+  showDialog(
+    def.name.toUpperCase(),
+    `${def.country} — Population: ${def.pop}`,
+    def.flavor,
+    [
+      { label: 'DEPLOY FORCES', onClick: () => enterCity(cityId) },
+      { label: 'BACK TO MAP', danger: true, onClick: hideDialog },
+    ]
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// BUILD CITY GRID FROM WAYPOINTS
+// ══════════════════════════════════════════════════════════════════════════
+function buildGrid(waypoints) {
+  const g = Array.from({length:GRID_H}, () => Array(GRID_W).fill(1)); // 1 = building
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const a = waypoints[i], b = waypoints[i+1];
+    const ac = Math.max(0, Math.min(GRID_W-1, a.col));
+    const ar = Math.max(0, Math.min(GRID_H-1, a.row));
+    const bc = Math.max(0, Math.min(GRID_W-1, b.col));
+    const br = Math.max(0, Math.min(GRID_H-1, b.row));
+    if (ar === br) {
+      for (let c = Math.min(ac,bc); c <= Math.max(ac,bc); c++) g[ar][c] = 0;
+    } else if (ac === bc) {
+      for (let r = Math.min(ar,br); r <= Math.max(ar,br); r++) g[r][ac] = 0;
+    }
+  }
+  return g;
+}
+
+function wpToPixel(wp) {
+  return { x: cityOffset.x + wp.col*TILE + TILE/2, y: cityOffset.y + wp.row*TILE + TILE/2 };
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// ENTER CITY / EXIT CITY
+// ══════════════════════════════════════════════════════════════════════════
+function enterCity(cityId) {
+  activeCityId = cityId;
+  city = CITY_DEF[cityId];
+  cityGrid = buildGrid(city.waypoints);
+
+  const cityW = GRID_W * TILE, cityH = GRID_H * TILE;
+  cityOffset.x = Math.floor((canvas.width - cityW) / 2);
+  cityOffset.y = Math.floor((canvas.height - 100 - cityH) / 2) + 20;
+  cityWaypoints = city.waypoints.map(wpToPixel);
+
+  cityZombies = []; citySoldiers = []; cityBullets = []; cityParticles = [];
+  cityGold = 600; cityWave = 0; cityMaxWaves = city.waves; cityLives = 20;
+  cityWaveTimer = 0; cityBetweenWaves = true; cityNextWaveDelay = 240;
+  citySpawnQueue = []; citySelected = null; cityResult = null; cityGoldTick = 0;
+
+  screen = 'citydefense';
+  hideDialog();
+  buildSoldierUI();
+  uiEl.classList.add('show');
+  hudEl.classList.add('show');
+  topbar.classList.add('show');
+}
+
+function exitToWorldMap() {
+  screen = 'worldmap';
+  uiEl.classList.remove('show');
+  hudEl.classList.remove('show');
+  topbar.classList.add('show');
+  hideDialog();
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// SOLDIER UI
+// ══════════════════════════════════════════════════════════════════════════
+let soldierBtnEls = [];
+function buildSoldierUI() {
+  uiEl.innerHTML = '';
+  soldierBtnEls = [];
+
+  const stats = document.createElement('div');
+  stats.id = 'stats';
+  uiEl.appendChild(stats);
+
+  SOLDIERS.forEach(s => {
+    const btn = document.createElement('div');
+    btn.className = 'sBtn';
+    btn.innerHTML = `<div class="n" style="color:${s.color}">${s.name}</div><div class="c">$${s.cost}</div><div class="d">${s.desc}</div>`;
+    btn.dataset.id = s.id;
+    btn.onclick = () => {
+      citySelected = s;
+      soldierBtnEls.forEach(b => b.classList.remove('sel'));
+      btn.classList.add('sel');
+    };
+    uiEl.appendChild(btn);
+    soldierBtnEls.push(btn);
+  });
+
+  const cancel = document.createElement('div');
+  cancel.className = 'sBtn';
+  cancel.innerHTML = '<div class="n">✕ Cancel</div><div class="d">ESC</div>';
+  cancel.onclick = () => {
+    citySelected = null;
+    soldierBtnEls.forEach(b => b.classList.remove('sel'));
+  };
+  uiEl.appendChild(cancel);
+}
+
+function updateSoldierUI() {
+  soldierBtnEls.forEach(btn => {
+    const s = SOLDIERS.find(s => s.id === btn.dataset.id);
+    btn.classList.toggle('cant', cityGold < s.cost);
+  });
+  const stats = document.getElementById('stats');
+  if (stats) {
+    stats.innerHTML = `
+      <div style="color:#ffd700">💰 ${cityGold}</div>
+      <div style="color:#88aaff">Wave ${cityWave}/${cityMaxWaves}</div>
+      <div style="color:#ff8888">❤ ${cityLives} lives</div>
+      <div style="color:#88ff88">☣ ${cityZombies.length} hostiles</div>`;
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// INPUT
+// ══════════════════════════════════════════════════════════════════════════
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if (e.key === 'Escape') {
+    citySelected = null;
+    soldierBtnEls.forEach(b => b.classList.remove('sel'));
+  }
+});
+window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  mouseX = e.clientX - r.left;
+  mouseY = e.clientY - r.top;
+  if (wDragging) {
+    const dx = e.clientX - wDragStart.x, dy = e.clientY - wDragStart.y;
+    wCam.x = wDragCamX - dx / wCam.zoom;
+    wCam.y = wDragCamY - dy / wCam.zoom;
+    wCam.x = Math.max(0, Math.min(MAP_W, wCam.x));
+    wCam.y = Math.max(0, Math.min(MAP_H, wCam.y));
+  }
+});
+
+let wDragging = false, wDragStart = null, wDragCamX = 0, wDragCamY = 0, wDragMoved = false;
+canvas.addEventListener('mousedown', e => {
+  if (screen === 'worldmap') {
+    wDragging = true;
+    wDragStart = { x: e.clientX, y: e.clientY };
+    wDragCamX = wCam.x; wDragCamY = wCam.y;
+    wDragMoved = false;
+  }
+});
+canvas.addEventListener('mouseup', e => {
+  if (wDragging) {
+    const dx = e.clientX - wDragStart.x, dy = e.clientY - wDragStart.y;
+    wDragMoved = Math.hypot(dx, dy) > 5;
+    wDragging = false;
+  }
+});
+
+canvas.addEventListener('click', e => {
+  if (dlgEl.classList.contains('show')) return;
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+
+  if (screen === 'intro') { advanceIntro(); return; }
+
+  if (screen === 'worldmap') {
+    if (wDragMoved) return;
+    for (const c of WORLD_CITIES) {
+      const sp = wm2s(c.x, c.y);
+      if (Math.hypot(sp.x - mx, sp.y - my) < 18 && c.status === 'attacked' && CITY_DEF[c.id]) {
+        openCityDialog(c.id);
+        return;
+      }
+    }
+    return;
+  }
+
+  if (screen === 'citydefense' && !cityResult && citySelected) {
+    const col = Math.floor((mx - cityOffset.x) / TILE);
+    const row = Math.floor((my - cityOffset.y) / TILE);
+    if (col < 0 || col >= GRID_W || row < 0 || row >= GRID_H) return;
+    if (cityGrid[row][col] !== 1) return;
+    if (cityGold < citySelected.cost) return;
+    if (citySoldiers.some(s => s.col === col && s.row === row)) return;
+    cityGold -= citySelected.cost;
+    citySoldiers.push({
+      col, row,
+      x: cityOffset.x + col*TILE + TILE/2,
+      y: cityOffset.y + row*TILE + TILE/2,
+      type: citySelected, hp: 100, maxHp: 100, fireTimer: 0,
+    });
+  }
+
+  if (screen === 'result') exitToWorldMap();
+});
+
+canvas.addEventListener('wheel', e => {
+  if (screen !== 'worldmap') return;
+  e.preventDefault();
+  const f = e.deltaY > 0 ? 0.9 : 1.11;
+  wCam.zoom = Math.max(0.3, Math.min(2.0, wCam.zoom * f));
+}, { passive: false });
+
+// ══════════════════════════════════════════════════════════════════════════
+// CITY DEFENSE LOGIC
+// ══════════════════════════════════════════════════════════════════════════
+function startWave() {
+  cityWave++;
+  cityBetweenWaves = false;
+  const count = 5 + cityWave * 3;
+  citySpawnQueue = [];
+  for (let i = 0; i < count; i++) {
+    const isBoss = (i === count - 1) && cityWave >= 3;
+    citySpawnQueue.push({
+      delay: i * 55,
+      hp: (isBoss ? 420 : 40 + cityWave * 14) * city.diff,
+      spd: (isBoss ? 0.55 : 0.75 + Math.random() * 0.4) * (1 + cityWave * 0.04),
+      boss: isBoss,
+    });
+  }
+  flashWave(`⚠ WAVE ${cityWave}`, '#f44');
+}
+
+function spawnZombie(data) {
+  const e = cityWaypoints[0];
+  cityZombies.push({
+    x: e.x + (Math.random()-0.5)*16, y: e.y + (Math.random()-0.5)*16,
+    wp: 1, // next waypoint index
+    hp: data.hp, maxHp: data.hp, spd: data.spd, boss: data.boss,
+  });
+}
+
+function flashWave(text, color) {
+  waveMsgEl.textContent = text;
+  waveMsgEl.style.color = color;
+  waveMsgEl.style.display = 'block';
+  clearTimeout(flashWave._t);
+  flashWave._t = setTimeout(() => waveMsgEl.style.display = 'none', 2200);
+}
+
+function particle(x, y, color) {
+  const a = Math.random()*Math.PI*2, s = 0.4 + Math.random()*0.9;
+  cityParticles.push({ x, y, vx:Math.cos(a)*s, vy:Math.sin(a)*s, life:25+Math.random()*15, max:40, color });
+}
+
+function updateCity() {
+  if (cityResult) return;
+
+  cityGoldTick++;
+  if (cityGoldTick >= 120) { cityGold += 15 + cityWave * 2; cityGoldTick = 0; }
+
+  // Spawn queue
+  citySpawnQueue.forEach(q => q.delay--);
+  citySpawnQueue.filter(q => q.delay <= 0).forEach(q => spawnZombie(q));
+  citySpawnQueue = citySpawnQueue.filter(q => q.delay > 0);
+
+  // Move zombies
+  cityZombies.forEach(z => {
+    const target = cityWaypoints[Math.min(z.wp, cityWaypoints.length-1)];
+    const dx = target.x - z.x, dy = target.y - z.y;
+    const d = Math.hypot(dx, dy);
+    if (d < z.spd + 1) {
+      z.wp++;
+      if (z.wp >= cityWaypoints.length) z.escaped = true;
+    } else {
+      z.x += (dx/d) * z.spd;
+      z.y += (dy/d) * z.spd;
+    }
+    // Bite nearby soldiers
+    citySoldiers.forEach(s => {
+      if (Math.hypot(s.x - z.x, s.y - z.y) < 32) s.hp -= 0.1 * (z.boss ? 3 : 1);
+    });
+  });
+
+  // Escaped zombies cost lives
+  const exitPt = cityWaypoints[cityWaypoints.length-1];
+  cityZombies.filter(z => z.escaped).forEach(() => {
+    cityLives--;
+    for (let i=0;i<5;i++) particle(exitPt.x, exitPt.y, '#f44');
+  });
+  cityZombies = cityZombies.filter(z => !z.escaped);
+
+  // Soldiers shoot
+  citySoldiers.forEach(s => {
+    s.fireTimer++;
+    if (s.fireTimer < s.type.rate) return;
+    let target = null, minD = s.type.range;
+    for (const z of cityZombies) {
+      const d = Math.hypot(s.x - z.x, s.y - z.y);
+      if (d < minD) { minD = d; target = z; }
+    }
+    if (!target) return;
+    s.fireTimer = 0;
+    cityBullets.push({
+      x: s.x, y: s.y, target, spd: 6,
+      dmg: s.type.dmg, color: s.type.color, aoe: s.type.aoe || 0,
+    });
+  });
+
+  // Move bullets
+  cityBullets = cityBullets.filter(b => {
+    if (!b.target || b.target.hp <= 0) return false;
+    const dx = b.target.x - b.x, dy = b.target.y - b.y;
+    const d = Math.hypot(dx, dy);
+    if (d < b.spd + 2) {
+      if (b.aoe > 0) {
+        cityZombies.forEach(z => {
+          if (Math.hypot(z.x - b.target.x, z.y - b.target.y) < b.aoe) {
+            z.hp -= b.dmg;
+            particle(z.x, z.y, '#c6f');
+          }
+        });
+        for (let i=0;i<10;i++) particle(b.target.x, b.target.y, '#f8a');
+      } else {
+        b.target.hp -= b.dmg;
+        for (let i=0;i<3;i++) particle(b.target.x, b.target.y, b.color);
+      }
+      return false;
+    }
+    b.x += (dx/d) * b.spd;
+    b.y += (dy/d) * b.spd;
+    return true;
+  });
+
+  // Remove dead
+  cityZombies = cityZombies.filter(z => {
+    if (z.hp <= 0) {
+      cityGold += z.boss ? 80 : 10 + cityWave;
+      for (let i=0;i<6;i++) particle(z.x, z.y, '#3f3');
+      return false;
+    }
+    return true;
+  });
+  citySoldiers = citySoldiers.filter(s => {
+    if (s.hp <= 0) {
+      for (let i=0;i<10;i++) particle(s.x, s.y, '#f44');
+      return false;
+    }
+    return true;
+  });
+
+  // Particles
+  cityParticles.forEach(p => { p.life--; p.x += p.vx; p.y += p.vy; });
+  cityParticles = cityParticles.filter(p => p.life > 0);
+
+  // Lose check
+  if (cityLives <= 0) {
+    cityLives = 0;
+    cityResult = 'lose';
+    const wc = WORLD_CITIES.find(c => c.id === activeCityId);
+    if (wc) wc.status = 'fallen';
+    showResultDialog();
+    return;
+  }
+
+  // Wave state transitions
+  const allDone = cityZombies.length === 0 && citySpawnQueue.length === 0;
+  if (!cityBetweenWaves && allDone) {
+    cityBetweenWaves = true;
+    cityNextWaveDelay = 360;
+    if (cityWave < cityMaxWaves) flashWave(`✓ WAVE ${cityWave} CLEARED`, '#4f4');
+  }
+  if (cityBetweenWaves && allDone) {
+    cityNextWaveDelay--;
+    if (cityNextWaveDelay <= 0) {
+      if (cityWave >= cityMaxWaves) {
+        cityResult = 'win';
+        const wc = WORLD_CITIES.find(c => c.id === activeCityId);
+        if (wc) wc.status = 'saved';
+        showResultDialog();
+        return;
+      }
+      startWave();
+    }
+  }
+
+  updateSoldierUI();
+}
+
+function showResultDialog() {
+  screen = 'result';
+  uiEl.classList.remove('show');
+  hudEl.classList.remove('show');
+  const isWin = cityResult === 'win';
+  const title = isWin ? 'CITY SAVED' : 'CITY LOST';
+  const sub = `${city.name}, ${city.country}`;
+  const body = isWin
+    ? 'Your forces held the line.\nThe survivors have been evacuated.\nOne more city stands against the tide.'
+    : 'The city has fallen.\nThe infected pour through the streets.\nThe outbreak spreads further.';
+  showDialog(title, sub, body, [
+    { label: 'RETURN TO WORLD MAP', onClick: exitToWorldMap },
+  ]);
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// WORLD MAP LOGIC
+// ══════════════════════════════════════════════════════════════════════════
+function updateWorldMap() {
+  worldTimer++;
+  if (worldTimer % 300 === 0) {
+    worldDay++;
+    WORLD_CITIES.forEach(c => {
+      if (c.status === 'safe' && worldDay >= c.day) c.status = 'attacked';
+    });
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// DRAWING
+// ══════════════════════════════════════════════════════════════════════════
+function wm2s(x, y) {
+  return { x: (x - wCam.x) * wCam.zoom + canvas.width/2, y: (y - wCam.y) * wCam.zoom + canvas.height/2 };
+}
+
+function drawWorldContinents(alpha = 1) {
+  CONTINENTS.forEach(cont => {
+    ctx.beginPath();
+    const p0 = wm2s(cont.pts[0].x, cont.pts[0].y);
+    ctx.moveTo(p0.x, p0.y);
+    cont.pts.slice(1).forEach(p => {
+      const s = wm2s(p.x, p.y);
+      ctx.lineTo(s.x, s.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = cont.color;
+    ctx.globalAlpha = alpha;
+    ctx.fill();
+    ctx.strokeStyle = cont.b;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  });
+}
+
+function drawIntro() {
+  ctx.fillStyle = '#020502';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Dim world map in background
+  ctx.save();
+  ctx.globalAlpha = 0.08;
+  const savedZ = wCam.zoom, savedX = wCam.x, savedY = wCam.y;
+  wCam.zoom = 0.3; wCam.x = MAP_W/2; wCam.y = MAP_H/2;
+  drawWorldContinents();
+  wCam.zoom = savedZ; wCam.x = savedX; wCam.y = savedY;
+  ctx.restore();
+
+  introFade = Math.min(1, introFade + 0.018);
+  ctx.save();
+  ctx.globalAlpha = introFade;
+  const slide = INTRO[introStep];
+
+  if (introStep === 0) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 78px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText(slide.t, canvas.width/2, canvas.height/2 - 40);
+    ctx.fillStyle = '#aa3333';
+    ctx.font = 'italic 22px Georgia';
+    ctx.fillText(slide.b, canvas.width/2, canvas.height/2 + 20);
+  } else {
+    ctx.fillStyle = '#cc3333';
+    ctx.font = 'bold 46px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText(slide.t, canvas.width/2, canvas.height/2 - 100);
+    if (slide.s) {
+      ctx.fillStyle = '#999';
+      ctx.font = 'italic 17px Georgia';
+      ctx.fillText(slide.s, canvas.width/2, canvas.height/2 - 65);
+    }
+    ctx.fillStyle = '#ddd';
+    ctx.font = '20px Georgia';
+    slide.b.split('\n').forEach((line, i) => {
+      ctx.fillText(line, canvas.width/2, canvas.height/2 + 10 + i * 32);
+    });
+  }
+  if (introFade > 0.85) {
+    const p = (Math.sin(Date.now()/600) + 1) / 2;
+    ctx.fillStyle = `rgba(160,160,160,${0.4 + p * 0.4})`;
+    ctx.font = '15px Georgia';
+    ctx.textAlign = 'center';
+    const label = introStep < INTRO.length - 1 ? '[ click to continue ]' : '[ click to begin ]';
+    ctx.fillText(label, canvas.width/2, canvas.height - 80);
+  }
+  ctx.restore();
+}
+
+function advanceIntro() {
+  introFade = 0;
+  introStep++;
+  if (introStep >= INTRO.length) {
+    introStep = 0;
+    screen = 'worldmap';
+    topbar.classList.add('show');
+  }
+}
+
+function drawWorldMap() {
+  ctx.fillStyle = '#0a1e30';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  drawWorldContinents();
+
+  // Lat/lon grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 0.5;
+  for (let lon = -180; lon <= 180; lon += 30) {
+    const sx = wm2s(ll(lon,0).x, 0).x;
+    ctx.beginPath(); ctx.moveTo(sx, 40); ctx.lineTo(sx, canvas.height); ctx.stroke();
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const sy = wm2s(0, ll(0,lat).y).y;
+    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(canvas.width, sy); ctx.stroke();
+  }
+
+  const t = Date.now() / 1000;
+
+  // Cities
+  WORLD_CITIES.forEach(c => {
+    const sp = wm2s(c.x, c.y);
+    const hasDef = !!CITY_DEF[c.id];
+
+    if (c.status === 'attacked') {
+      const pulse = (Math.sin(t*3) + 1) / 2;
+      const r = (12 + pulse * 18) * Math.max(0.6, wCam.zoom);
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+      ctx.fillStyle = `rgba(200,40,40,${0.2 + pulse * 0.4})`;
+      ctx.fill();
+    } else if (c.status === 'fallen') {
+      const r = 14 * Math.max(0.6, wCam.zoom);
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(80,0,0,0.55)'; ctx.fill();
+      // X mark
+      ctx.strokeStyle = '#900';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sp.x-5, sp.y-5); ctx.lineTo(sp.x+5, sp.y+5);
+      ctx.moveTo(sp.x+5, sp.y-5); ctx.lineTo(sp.x-5, sp.y+5);
+      ctx.stroke();
+    } else if (c.status === 'saved') {
+      const r = 12 * Math.max(0.6, wCam.zoom);
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, r, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(60,200,60,0.35)'; ctx.fill();
+    }
+
+    const dotR = Math.max(3, 5 * wCam.zoom);
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, dotR, 0, Math.PI*2);
+    const dotColor = c.status==='fallen' ? '#400' : c.status==='saved' ? '#4f4' : c.status==='attacked' ? '#f44' : '#ddd';
+    ctx.fillStyle = dotColor;
+    ctx.fill();
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    if (wCam.zoom > 0.38) {
+      ctx.fillStyle = c.status==='attacked' ? '#f88' : c.status==='saved' ? '#8f8' : c.status==='fallen' ? '#844' : '#bbb';
+      ctx.font = `${Math.max(10, 12 * wCam.zoom)}px Georgia`;
+      ctx.textAlign = 'center';
+      ctx.fillText(c.name, sp.x, sp.y - dotR - 4);
+      if (c.status === 'attacked' && hasDef) {
+        ctx.fillStyle = '#f44';
+        ctx.font = `${Math.max(9, 10 * wCam.zoom)}px 'Courier New'`;
+        ctx.fillText('⚠ UNDER ATTACK', sp.x, sp.y + dotR + 14);
+      }
+      if (c.status === 'fallen') {
+        ctx.fillStyle = '#733';
+        ctx.font = `${Math.max(9, 10 * wCam.zoom)}px 'Courier New'`;
+        ctx.fillText('FALLEN', sp.x, sp.y + dotR + 14);
+      }
+      if (c.status === 'saved') {
+        ctx.fillStyle = '#4f4';
+        ctx.font = `${Math.max(9, 10 * wCam.zoom)}px 'Courier New'`;
+        ctx.fillText('SAVED', sp.x, sp.y + dotR + 14);
+      }
+    }
+  });
+
+  // Hint
+  if (wCam.zoom < 0.5 && worldDay < 2) {
+    const pulse = (Math.sin(t*2) + 1) / 2;
+    ctx.fillStyle = `rgba(255,100,100,${0.5 + pulse*0.3})`;
+    ctx.font = '15px Georgia';
+    ctx.textAlign = 'center';
+    ctx.fillText('▼ Click the pulsing red city (Kinshasa) to defend it ▼', canvas.width/2, canvas.height - 60);
+    ctx.fillStyle = 'rgba(200,200,200,0.5)';
+    ctx.font = '12px Georgia';
+    ctx.fillText('Drag map to pan · Scroll to zoom', canvas.width/2, canvas.height - 35);
+  }
+
+  // Update topbar
+  const fallen = WORLD_CITIES.filter(c => c.status==='fallen').length;
+  const saved = WORLD_CITIES.filter(c => c.status==='saved').length;
+  const attacked = WORLD_CITIES.filter(c => c.status==='attacked').length;
+  dayText.textContent = `☣ DAY ${worldDay}`;
+  statusText.innerHTML = `<span style="color:#f44">Fallen: ${fallen}</span> &nbsp;·&nbsp; <span style="color:#4f4">Saved: ${saved}</span> &nbsp;·&nbsp; <span style="color:#fa4">Under Attack: ${attacked}</span>`;
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// CITY DEFENSE DRAWING
+// ══════════════════════════════════════════════════════════════════════════
+const BUILDING_COLORS = ['#2a2e22','#262b1e','#2d3525','#28301a','#222a1c','#30322a'];
+
+function drawCityDefense() {
+  const ox = cityOffset.x, oy = cityOffset.y;
+
+  // Deep dark bg
+  ctx.fillStyle = '#070707';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  // Outer glow for city area
+  ctx.fillStyle = '#0a0a0a';
+  ctx.fillRect(ox - 30, oy - 30, GRID_W*TILE + 60, GRID_H*TILE + 60);
+
+  // Draw tiles
+  for (let row = 0; row < GRID_H; row++) {
+    for (let col = 0; col < GRID_W; col++) {
+      const px = ox + col*TILE, py = oy + row*TILE;
+      const tile = cityGrid[row][col];
+      if (tile === 0) {
+        // Road
+        ctx.fillStyle = '#181818';
+        ctx.fillRect(px, py, TILE, TILE);
+        // Dashed center line
+        ctx.strokeStyle = 'rgba(150,130,60,0.15)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([6, 10]);
+        // Check neighbors to decide orientation
+        const isHoriz = (col > 0 && cityGrid[row][col-1] === 0) || (col < GRID_W-1 && cityGrid[row][col+1] === 0);
+        const isVert = (row > 0 && cityGrid[row-1][col] === 0) || (row < GRID_H-1 && cityGrid[row+1][col] === 0);
+        if (isHoriz) {
+          ctx.beginPath();
+          ctx.moveTo(px, py + TILE/2);
+          ctx.lineTo(px + TILE, py + TILE/2);
+          ctx.stroke();
+        }
+        if (isVert && !isHoriz) {
+          ctx.beginPath();
+          ctx.moveTo(px + TILE/2, py);
+          ctx.lineTo(px + TILE/2, py + TILE);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      } else {
+        // Building
+        const idx = (row * 7 + col * 3) % BUILDING_COLORS.length;
+        ctx.fillStyle = BUILDING_COLORS[idx];
+        ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        // Rooftop detail
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.fillRect(px + 2, py + 2, TILE - 4, 4);
+        // Windows (tiny lit squares)
+        for (let wy = 0; wy < 3; wy++) {
+          for (let wx = 0; wx < 3; wx++) {
+            const litSeed = (row * 131 + col * 17 + wy * 7 + wx) % 11;
+            ctx.fillStyle = litSeed < 3 ? 'rgba(255,220,120,0.25)' : 'rgba(150,170,200,0.06)';
+            ctx.fillRect(px + 6 + wx * 12, py + 10 + wy * 11, 7, 7);
+          }
+        }
+        // Edge
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
+      }
+    }
+  }
+
+  // Zombie path: direction arrows
+  for (let i = 0; i < cityWaypoints.length - 1; i++) {
+    const a = cityWaypoints[i], b = cityWaypoints[i+1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) continue;
+    const nx = dx / len, ny = dy / len;
+    const steps = Math.floor(len / TILE);
+    const angle = Math.atan2(dy, dx);
+    for (let s = 1; s <= steps; s++) {
+      const ax = a.x + nx * s * TILE - nx * TILE/2;
+      const ay = a.y + ny * s * TILE - ny * TILE/2;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(angle);
+      ctx.fillStyle = 'rgba(220,60,60,0.22)';
+      ctx.beginPath();
+      ctx.moveTo(-6, -4); ctx.lineTo(5, 0); ctx.lineTo(-6, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // Entry / Exit markers
+  const entry = cityWaypoints[0], exit = cityWaypoints[cityWaypoints.length-1];
+  // Spawn arrow (outside grid)
+  ctx.fillStyle = 'rgba(255,60,60,0.8)';
+  ctx.font = 'bold 13px Courier New';
+  ctx.textAlign = 'center';
+  ctx.fillText('SPAWN', entry.x, entry.y - 24);
+  ctx.fillText('▼', entry.x, entry.y - 8);
+  // Exit marker
+  ctx.fillStyle = 'rgba(255,60,60,0.8)';
+  ctx.fillText('DANGER ZONE', exit.x, exit.y - 24);
+  ctx.fillText('←', exit.x + 16, exit.y + 4);
+
+  // City border
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(ox, oy, GRID_W*TILE, GRID_H*TILE);
+
+  // Hover preview
+  if (citySelected && !cityResult) {
+    const col = Math.floor((mouseX - ox) / TILE);
+    const row = Math.floor((mouseY - oy) / TILE);
+    if (col >= 0 && col < GRID_W && row >= 0 && row < GRID_H) {
+      const px = ox + col*TILE + TILE/2, py = oy + row*TILE + TILE/2;
+      const valid = cityGrid[row][col] === 1
+        && !citySoldiers.some(s => s.col === col && s.row === row)
+        && cityGold >= citySelected.cost;
+      // Tile highlight
+      ctx.fillStyle = valid ? 'rgba(80,255,80,0.18)' : 'rgba(255,80,80,0.18)';
+      ctx.fillRect(ox + col*TILE, oy + row*TILE, TILE, TILE);
+      // Range ring
+      ctx.beginPath();
+      ctx.arc(px, py, citySelected.range, 0, Math.PI*2);
+      ctx.strokeStyle = valid ? citySelected.color + '66' : 'rgba(255,80,80,0.3)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Preview soldier
+      ctx.globalAlpha = 0.6;
+      ctx.fillStyle = citySelected.color;
+      ctx.beginPath();
+      ctx.arc(px, py, 10, 0, Math.PI*2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // Soldiers
+  citySoldiers.forEach(s => {
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.type.range, 0, Math.PI*2);
+    ctx.strokeStyle = s.type.color + '18';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Body
+    ctx.fillStyle = s.type.color;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 11, 0, Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Dot center
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, 3, 0, Math.PI*2);
+    ctx.fill();
+
+    if (s.hp < s.maxHp) {
+      ctx.fillStyle = '#600';
+      ctx.fillRect(s.x - 12, s.y - 18, 24, 3);
+      ctx.fillStyle = '#0f0';
+      ctx.fillRect(s.x - 12, s.y - 18, 24*(s.hp/s.maxHp), 3);
+    }
+  });
+
+  // Zombies
+  cityZombies.forEach(z => {
+    const r = z.boss ? 14 : 8;
+    // Drop shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.beginPath(); ctx.arc(z.x, z.y + 2, r, 0, Math.PI*2); ctx.fill();
+    // Body
+    ctx.beginPath();
+    ctx.arc(z.x, z.y, r, 0, Math.PI*2);
+    ctx.fillStyle = z.boss ? '#9f0' : '#3f3';
+    ctx.fill();
+    ctx.strokeStyle = z.boss ? '#670' : '#182';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    // Eyes
+    ctx.fillStyle = '#f00';
+    ctx.beginPath(); ctx.arc(z.x - 3, z.y - 2, 1.3, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(z.x + 3, z.y - 2, 1.3, 0, Math.PI*2); ctx.fill();
+    // HP
+    if (z.hp < z.maxHp) {
+      const bw = z.boss ? 30 : 18;
+      ctx.fillStyle = '#400';
+      ctx.fillRect(z.x - bw/2, z.y - r - 6, bw, 3);
+      ctx.fillStyle = '#0f0';
+      ctx.fillRect(z.x - bw/2, z.y - r - 6, bw * (z.hp/z.maxHp), 3);
+    }
+    if (z.boss) {
+      ctx.fillStyle = '#9f0';
+      ctx.font = 'bold 10px Courier New';
+      ctx.textAlign = 'center';
+      ctx.fillText('BOSS', z.x, z.y - r - 12);
+    }
+  });
+
+  // Bullets
+  cityBullets.forEach(b => {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 3, 0, Math.PI*2);
+    ctx.fillStyle = b.color;
+    ctx.fill();
+    // Trail
+    ctx.strokeStyle = b.color + '66';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    const dx = b.target.x - b.x, dy = b.target.y - b.y;
+    const d = Math.hypot(dx, dy) || 1;
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - (dx/d)*10, b.y - (dy/d)*10);
+    ctx.stroke();
+  });
+
+  // Particles
+  cityParticles.forEach(p => {
+    const a = p.life / p.max;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 2, 0, Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+
+  // HUD
+  const nextSecs = Math.ceil(cityNextWaveDelay / 60);
+  hudEl.innerHTML = `
+    <div style="color:#cc3333;font-weight:bold;letter-spacing:2px;margin-bottom:4px">${city.name.toUpperCase()}</div>
+    <div style="color:#ffd700">💰 ${cityGold} gold</div>
+    <div style="color:#88aaff">📡 Wave ${cityWave}/${cityMaxWaves}</div>
+    <div style="color:#ff8888">❤ ${cityLives} lives</div>
+    ${cityBetweenWaves ? `<div style="color:#aaa;margin-top:4px">Next wave: ${nextSecs}s</div>` : `<div style="color:#ff6">⚔ WAVE ACTIVE</div>`}
+  `;
+
+  // Top bar
+  dayText.textContent = `☣ DEFENDING: ${city.name.toUpperCase()}`;
+  statusText.textContent = citySelected ? `Placing: ${citySelected.name} ($${citySelected.cost}) — ESC to cancel` : 'Select a soldier below, then click a building to deploy';
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// MAIN LOOP
+// ══════════════════════════════════════════════════════════════════════════
+function update() {
+  if (screen === 'worldmap') updateWorldMap();
+  if (screen === 'citydefense') updateCity();
+}
+
+function render() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if (screen === 'intro') drawIntro();
+  else if (screen === 'worldmap') drawWorldMap();
+  else if (screen === 'citydefense') drawCityDefense();
+  else if (screen === 'result') {
+    // Backdrop: dimmed city
+    if (city) drawCityDefense();
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+  }
+}
+
+function loop() {
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
