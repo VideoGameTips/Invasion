@@ -457,15 +457,12 @@ function updateSoldierUI() {
 // ══════════════════════════════════════════════════════════════════════════
 // INPUT
 // ══════════════════════════════════════════════════════════════════════════
-const keys = {};
 window.addEventListener('keydown', e => {
-  keys[e.key.toLowerCase()] = true;
   if (e.key === 'Escape') {
     citySelected = null;
     soldierBtnEls.forEach(b => b.classList.remove('sel'));
   }
 });
-window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 
 canvas.addEventListener('mousemove', e => {
   const r = canvas.getBoundingClientRect();
@@ -787,7 +784,6 @@ function drawIntro() {
   wCam.zoom = savedZ; wCam.x = savedX; wCam.y = savedY;
   ctx.restore();
 
-  introFade = Math.min(1, introFade + 0.018);
   ctx.save();
   ctx.globalAlpha = introFade;
   const slide = INTRO[introStep];
@@ -1188,6 +1184,7 @@ function drawCityDefense() {
 // MAIN LOOP
 // ══════════════════════════════════════════════════════════════════════════
 function update() {
+  if (screen === 'intro') introFade = Math.min(1, introFade + 0.018);
   if (screen === 'worldmap') updateWorldMap();
   if (screen === 'citydefense') updateCity();
 }
@@ -1205,12 +1202,20 @@ function render() {
   }
 }
 
+// Everything above counts in steps of 1/60 second, so it runs equally fast on every screen.
+const STEP = 1000 / 60;
+let lastTime = performance.now(), owed = 0;
 function loop() {
-  update();
+  const now = performance.now();
+  let passed = now - lastTime;
+  lastTime = now;
+  if (Math.abs(passed - STEP) < 1.5) passed = STEP;      // a screen of 60 Hz: exactly one step for every picture
+  owed += Math.min(passed, 100);                         // the window was away: do not catch up
+  while (owed >= STEP - 0.01) { owed -= STEP; update(); }
   render();
   requestAnimationFrame(loop);
 }
-loop();
+requestAnimationFrame(loop);
 </script>
 </body>
 </html>
