@@ -43,14 +43,15 @@
     'The last fortress. Oceans were supposed to protect us.\nThey did not.\nIf Sydney falls, humanity is finished.': '最后的堡垒。本来以为大海能保护我们，\n可是没有。\n悉尼要是丢了，人类就完了。',
 
     // defending it
-    'Rifleman': '步枪兵', 'Standard infantry': '普通士兵', 'Sniper': '狙击手', 'Long range': '打得远', 'MG Nest': '机枪', 'Rapid fire': '打得快', 'Artillery': '大炮', 'AOE': '炸一大片', '✕ Cancel': '✕ 不放了',
-    '☣ DEFENDING: {city}': '☣ 正在守：{city}', 'Select a soldier below, then click a building to deploy': '先在下面选士兵，再点一栋楼放上去', 'Placing: {who} (${0}) — ESC to cancel': '正在放：{who}（${0}）— 按 ESC 不放了',
-    '💰 {0} gold': '💰 {0} 金币', 'Wave {0}/{1}': '第 {0}/{1} 波', '📡 Wave {0}/{1}': '📡 第 {0}/{1} 波', '❤ {0} lives': '❤ {0} 条命', '☣ {0} hostiles': '☣ {0} 个丧尸',
-    'Next wave: {0}s': '下一波：{0} 秒', '⚔ WAVE ACTIVE': '⚔ 正在打', '⚠ WAVE {0}': '⚠ 第 {0} 波来了', '✓ WAVE {0} CLEARED': '✓ 第 {0} 波打完了',
+    'Rifleman': '步枪兵', 'Standard infantry': '普通士兵', 'Sniper': '狙击手', 'Long range': '打得远', 'MG Nest': '机枪', 'Rapid fire': '打得快', 'Artillery': '大炮', 'AOE': '炸一大片', 'Cancel': '不放了', 'Key {0}': '按 {0} 键',
+    'DEFENDING: {city}': '正在守：{city}', 'Select a soldier below, then click a building to deploy': '先在下面选士兵，再点一栋楼放上去', 'Placing: {who} (${0}) — ESC to cancel': '正在放：{who}（${0}）— 按 ESC 不放了',
+    'Gold': '金币', 'Lives': '命', 'Wave': '第几波', 'Zombies': '丧尸', 'Next wave': '下一波', '{0}s': '{0} 秒', 'WAVE {0}': '第 {0} 波来了', 'WAVE {0} CLEARED': '第 {0} 波打完了',
+    'Somebody stands here': '这里有人了', 'Pick a soldier below first': '先在下面选一个士兵', 'Not on the road': '不能放在路上', 'Not enough gold': '金币不够',
+    '2× speed': '两倍速', 'Pause': '暂停', 'PAUSED': '暂停了', 'GO ON': '接着打', 'LEAVE THE CITY': '离开这里', 'Leave now and this city stays under attack.\nYou can come back and start it again.': '现在离开，这座城还会被攻击。\n你可以再回来，从头守它。',
     'SPAWN': '丧尸从这来', 'DANGER ZONE': '别让它们到这', 'BOSS': '大头目',
 
     // how it went
-    'CITY SAVED': '城市守住了', 'CITY LOST': '城市失守了', '{city}, {country}': '{country}，{city}', 'RETURN TO WORLD MAP': '回世界地图',
+    'CITY SAVED': '城市守住了', 'CITY LOST': '城市失守了', '{city}, {country}': '{country}，{city}', 'RETURN TO WORLD MAP': '回世界地图', 'TRY AGAIN': '再来一次', 'Waves held: {0} of {1}': '守住了 {0} 波，一共 {1} 波',
     'Your forces held the line.\nThe survivors have been evacuated.\nOne more city stands against the tide.': '你的士兵守住了防线。\n活下来的人都离开了。\n又多了一座站着的城市。',
     'The city has fallen.\nThe infected pour through the streets.\nThe outbreak spreads further.': '城市丢了。\n丧尸冲进了大街。\n它们还会去更多的地方。',
   });

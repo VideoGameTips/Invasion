@@ -17,21 +17,26 @@ canvas { display: block; cursor: pointer; }
 }
 #ui.show { display: flex; }
 #stats {
-  min-width: 160px; padding-right: 12px; border-right: 1px solid #333; margin-right: 4px;
-  display: flex; flex-direction: column; gap: 3px; font: 13px/1.25 'Courier New', monospace;
+  padding-right: 14px; border-right: 1px solid #333; margin-right: 4px; flex: none;
+  display: grid; grid-template-columns: auto auto; gap: 6px 16px; font: bold 18px/1.2 'Courier New', monospace;
 }
+#stats span { font-size: 13px; font-weight: normal; color: #aaa; margin-right: 6px; }
+#stats .hurt { animation: hurt 0.5s; }
+@keyframes hurt { from { background: #c22; color: #fff; } }
+#next { margin-left: auto; padding-right: 8px; text-align: right; color: #bbb; font: 14px/1.4 'Courier New', monospace; white-space: nowrap; }
+#next b { display: block; color: #ffd700; font-size: 18px; }
 .sBtn {
   background: #111; border: 2px solid #333; color: #ccc;
   padding: 6px 10px; cursor: pointer; border-radius: 4px;
-  text-align: center; min-width: 100px; transition: all 0.1s;
+  text-align: center; min-width: 100px; flex: none; transition: all 0.1s;
   font-family: 'Courier New', monospace;
 }
 .sBtn:hover { background: #1c1c1c; border-color: #555; }
 .sBtn.sel { border-color: #ffd700; background: #1a1a00; }
 .sBtn.cant { opacity: 0.35; cursor: not-allowed; }
-.sBtn .n { font-size: 13px; font-weight: bold; }
-.sBtn .c { font-size: 12px; color: #ffd700; }
-.sBtn .d { font-size: 12px; color: #aaa; }
+.sBtn .n { font-size: 14px; font-weight: bold; }
+.sBtn .c { font-size: 14px; color: #ffd700; }
+.sBtn .d { font-size: 13px; color: #aaa; }
 #dialog {
   position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
   background: rgba(0,0,0,0.7); z-index: 10;
@@ -59,14 +64,6 @@ canvas { display: block; cursor: pointer; }
   text-shadow: 0 0 15px #000, 0 0 30px #000; pointer-events: none;
   display: none; z-index: 5;
 }
-#hud {
-  position: fixed; bottom: 110px; right: 10px;      /* the horde comes in on the right, further up */
-  color: #ccc; font-size: 13px; text-align: right;
-  background: rgba(0,0,0,0.75); padding: 10px 14px; border-radius: 4px;
-  border: 1px solid #333; display: none; line-height: 1.7;
-  font-family: 'Courier New', monospace; min-width: 150px;
-}
-#hud.show { display: block; }
 #topbar {
   position: fixed; top: var(--sushi-bar, 0px); left: 0; right: 0; height: 40px;
   background: linear-gradient(to bottom, rgba(0,0,0,0.95), rgba(0,0,0,0.3));
@@ -75,6 +72,17 @@ canvas { display: block; cursor: pointer; }
   z-index: 3; font-family: 'Courier New', monospace;
 }
 #topbar.show { display: flex; }
+#topbar button {
+  background: #1a1a1a; border: 1px solid #555; color: #ddd; border-radius: 4px; cursor: pointer;
+  height: 28px; padding: 0 12px; margin-left: 8px; font: bold 13px 'Courier New', monospace;
+}
+#topbar button:hover { background: #2a2a2a; border-color: #888; }
+#topbar button[aria-pressed=true] { border-color: #ffd700; color: #ffd700; }
+#statusText { margin-left: auto; padding: 0 12px; color: #bbb; }
+.inCity, .onMap { display: none; }
+#topbar.city .inCity, #topbar.map .onMap { display: inline-block; }
+#dialogBox .note { color: #ffd700; font: bold 16px 'Courier New', monospace; margin: -8px 0 20px; }
+#dialogBox .note:empty { display: none; }
 #sushi-ticket { margin-top: 18px; }
 .day { color: #cc3333; font-weight: bold; letter-spacing: 2px; font-size: 14px; }
 </style>
@@ -83,9 +91,10 @@ canvas { display: block; cursor: pointer; }
 <canvas id="c"></canvas>
 <div id="topbar">
   <span class="day" id="dayText">☣ DAY 0</span>
-  <span id="statusText" style="color:#888"></span>
+  <span id="statusText"></span>
+  <button type="button" class="inCity" id="speedBtn" aria-pressed="false">2× speed</button>
+  <button type="button" class="inCity" id="pauseBtn">Pause</button>
 </div>
-<div id="hud"></div>
 <div id="waveMsg"></div>
 <div id="ui"></div>
 <div id="dialog">
@@ -93,6 +102,7 @@ canvas { display: block; cursor: pointer; }
     <h2 id="dTitle"></h2>
     <div class="sub" id="dSub"></div>
     <div class="story" id="dStory"></div>
+    <div class="note" id="dNote"></div>
     <div id="dBtns"></div>
   </div>
 </div>
@@ -299,12 +309,14 @@ let citySelected = null;
 let cityResult = null;
 let cityGoldTick = 0;
 let mouseX = 0, mouseY = 0;
+let cityPaused = false, cityFast = false;
+let cityWord = null;      // a word at the mouse: why nothing happened
+let cityHurt = 0;         // a zombie got through a moment ago
 
 // ══════════════════════════════════════════════════════════════════════════
 // DOM REFS
 // ══════════════════════════════════════════════════════════════════════════
 const uiEl = document.getElementById('ui');
-const hudEl = document.getElementById('hud');
 const topbar = document.getElementById('topbar');
 const dayText = document.getElementById('dayText');
 const statusText = document.getElementById('statusText');
@@ -312,16 +324,24 @@ const dlgEl = document.getElementById('dialog');
 const dlgTitle = document.getElementById('dTitle');
 const dlgSub = document.getElementById('dSub');
 const dlgStory = document.getElementById('dStory');
+const dlgNote = document.getElementById('dNote');
 const dlgBtns = document.getElementById('dBtns');
+const speedBtn = document.getElementById('speedBtn');
+const pauseBtn = document.getElementById('pauseBtn');
 const waveMsgEl = document.getElementById('waveMsg');
 
 // ══════════════════════════════════════════════════════════════════════════
 // DIALOG HELPERS
 // ══════════════════════════════════════════════════════════════════════════
-function showDialog(title, sub, story, buttons) {
+// Called for every picture, but the page is only touched when the text is a new one.
+function setText(el, text) { if (el.said !== text) { el.said = text; el.textContent = text; } }
+
+function showDialog(title, sub, story, buttons, note) {
   dlgTitle.textContent = title;
   dlgSub.textContent = sub || '';
   dlgStory.textContent = story || '';
+  dlgNote.textContent = note || '';
+  document.getElementById('rank')?.remove();
   dlgBtns.innerHTML = '';
   buttons.forEach(b => {
     const btn = document.createElement('button');
@@ -331,8 +351,13 @@ function showDialog(title, sub, story, buttons) {
     dlgBtns.appendChild(btn);
   });
   dlgEl.classList.add('show');
+  dlgBtns.firstChild.focus();      // Enter presses it
 }
-function hideDialog() { dlgEl.classList.remove('show'); }
+function hideDialog() {
+  dlgEl.classList.remove('show');
+  document.getElementById('rank')?.remove();      // the place on the rankings belongs to the round that just ended
+  document.activeElement?.blur();
+}
 
 function openCityDialog(cityId) {
   const def = CITY_DEF[cityId];
@@ -399,59 +424,93 @@ function enterCity(cityId) {
   cityGold = 600; cityWave = 0; cityMaxWaves = city.waves; cityLives = 20;
   cityWaveTimer = 0; cityBetweenWaves = true; cityNextWaveDelay = 240;
   citySpawnQueue = []; citySelected = null; cityResult = null; cityGoldTick = 0;
+  cityPaused = false; cityWord = null; cityHurt = 0;
 
   screen = 'citydefense';
   window.Sushi?.play();
   hideDialog();
   buildSoldierUI();
   uiEl.classList.add('show');
-  hudEl.classList.add('show');
-  topbar.classList.add('show');
+  topbar.className = 'show city';
+  waveMsgEl.style.display = 'none';
+  updateSoldierUI();
 }
 
 function exitToWorldMap() {
   screen = 'worldmap';
   window.Sushi?.show();
   uiEl.classList.remove('show');
-  hudEl.classList.remove('show');
-  topbar.classList.add('show');
+  topbar.className = 'show map';
+  waveMsgEl.style.display = 'none';
   hideDialog();
 }
+
+function pauseCity() {
+  if (screen !== 'citydefense' || cityResult || cityPaused) return;
+  cityPaused = true;
+  showDialog('PAUSED', `${city.name}, ${city.country}`, 'Leave now and this city stays under attack.\nYou can come back and start it again.', [
+    { label: 'GO ON', onClick: resumeCity },
+    { label: 'LEAVE THE CITY', danger: true, onClick: leaveCity },
+  ]);
+}
+function resumeCity() { cityPaused = false; hideDialog(); }
+function leaveCity() {
+  const held = wavesHeld();
+  exitToWorldMap();
+  if (held) window.Sushi?.over({ wave: held }); else window.Sushi?.over();
+}
+// The wave that is still going on was not held.
+function wavesHeld() { return cityBetweenWaves ? cityWave : cityWave - 1; }
+
+function setFast(on) { cityFast = on; speedBtn.setAttribute('aria-pressed', on); }
+speedBtn.onclick = () => { setFast(!cityFast); speedBtn.blur(); };
+pauseBtn.onclick = pauseCity;
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseCity(); });
 
 // ══════════════════════════════════════════════════════════════════════════
 // SOLDIER UI
 // ══════════════════════════════════════════════════════════════════════════
-let soldierBtnEls = [];
+let soldierBtnEls = [], statEls = {};
+function selectSoldier(s) {
+  citySelected = s;
+  soldierBtnEls.forEach(b => b.classList.toggle('sel', !!s && b.dataset.id === s.id));
+}
 function buildSoldierUI() {
   uiEl.innerHTML = '';
   soldierBtnEls = [];
 
   const stats = document.createElement('div');
   stats.id = 'stats';
+  stats.innerHTML = `
+    <div style="color:#ffd700"><span>Gold</span><b translate="no"></b></div>
+    <div style="color:#ff8888"><span>Lives</span><b translate="no"></b></div>
+    <div style="color:#88aaff"><span>Wave</span><b translate="no"></b></div>
+    <div style="color:#88ff88"><span>Zombies</span><b translate="no"></b></div>`;
   uiEl.appendChild(stats);
 
-  SOLDIERS.forEach(s => {
+  SOLDIERS.forEach((s, i) => {
     const btn = document.createElement('div');
     btn.className = 'sBtn';
     btn.innerHTML = `<div class="n" style="color:${s.color}">${s.name}</div><div class="c">$${s.cost}</div><div class="d">${s.desc}</div>`;
+    btn.title = `Key ${i + 1}`;
     btn.dataset.id = s.id;
-    btn.onclick = () => {
-      citySelected = s;
-      soldierBtnEls.forEach(b => b.classList.remove('sel'));
-      btn.classList.add('sel');
-    };
+    btn.onclick = () => selectSoldier(s);
     uiEl.appendChild(btn);
     soldierBtnEls.push(btn);
   });
 
   const cancel = document.createElement('div');
   cancel.className = 'sBtn';
-  cancel.innerHTML = '<div class="n">✕ Cancel</div><div class="d">ESC</div>';
-  cancel.onclick = () => {
-    citySelected = null;
-    soldierBtnEls.forEach(b => b.classList.remove('sel'));
-  };
+  cancel.innerHTML = '<div class="n">Cancel</div><div class="d">ESC</div>';
+  cancel.onclick = () => selectSoldier(null);
   uiEl.appendChild(cancel);
+
+  const next = document.createElement('div');
+  next.id = 'next';
+  next.innerHTML = '<span></span><b></b>';
+  uiEl.appendChild(next);
+  const [gold, lives, wave, zombies] = stats.querySelectorAll('b');
+  statEls = { gold, lives, wave, zombies, nextWhat: next.firstChild, nextWhen: next.lastChild };
 }
 
 function updateSoldierUI() {
@@ -459,27 +518,39 @@ function updateSoldierUI() {
     const s = SOLDIERS.find(s => s.id === btn.dataset.id);
     btn.classList.toggle('cant', cityGold < s.cost);
   });
-  const stats = document.getElementById('stats');
-  if (stats) {
-    stats.innerHTML = `
-      <div style="color:#ffd700">💰 ${cityGold}</div>
-      <div style="color:#88aaff">Wave ${cityWave}/${cityMaxWaves}</div>
-      <div style="color:#ff8888">❤ ${cityLives} lives</div>
-      <div style="color:#88ff88">☣ ${cityZombies.length} hostiles</div>`;
-  }
+  setText(statEls.gold, String(cityGold));
+  setText(statEls.lives, String(cityLives));
+  setText(statEls.wave, `${cityWave}/${cityMaxWaves}`);
+  setText(statEls.zombies, String(cityZombies.length + citySpawnQueue.length));
+  statEls.lives.classList.toggle('hurt', cityHurt > 0);
+  const counting = cityBetweenWaves && cityWave < cityMaxWaves && !waitingForFirst();
+  setText(statEls.nextWhat, counting ? 'Next wave' : '');
+  setText(statEls.nextWhen, counting ? `${Math.ceil(cityNextWaveDelay / 60)}s` : '');
 }
+
+// Nothing begins before the first soldier stands: time to look around.
+function waitingForFirst() { return cityWave === 0 && citySoldiers.length === 0; }
 
 // ══════════════════════════════════════════════════════════════════════════
 // INPUT
 // ══════════════════════════════════════════════════════════════════════════
 window.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    citySelected = null;
-    soldierBtnEls.forEach(b => b.classList.remove('sel'));
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape') {
+    if (cityPaused) resumeCity();
+    else if (screen === 'worldmap') hideDialog();
+    else if (citySelected) selectSoldier(null);
+    else pauseCity();
+  }
+  if (screen === 'intro' && (e.code === 'Enter' || e.code === 'Space')) advanceIntro();
+  if (screen === 'citydefense' && !cityPaused) {
+    if (e.code === 'KeyP') pauseCity();
+    const s = SOLDIERS[/^(Digit|Numpad)[1-4]$/.test(e.code) ? e.code.slice(-1) - 1 : -1];
+    if (s) selectSoldier(s);
   }
 });
 
-canvas.addEventListener('mousemove', e => {
+window.addEventListener('mousemove', e => {
   const r = canvas.getBoundingClientRect();
   mouseX = e.clientX - r.left;
   mouseY = e.clientY - r.top;
@@ -501,7 +572,7 @@ canvas.addEventListener('mousedown', e => {
     wDragMoved = false;
   }
 });
-canvas.addEventListener('mouseup', e => {
+window.addEventListener('mouseup', e => {      // also when the button is let go outside the map
   if (wDragging) {
     const dx = e.clientX - wDragStart.x, dy = e.clientY - wDragStart.y;
     wDragMoved = Math.hypot(dx, dy) > 5;
@@ -528,12 +599,14 @@ canvas.addEventListener('click', e => {
     return;
   }
 
-  if (screen === 'citydefense' && !cityResult && citySelected) {
+  if (screen === 'citydefense' && !cityResult) {
     const { col, row } = tileAt(mx, my);
     if (col < 0 || col >= GRID_W || row < 0 || row >= GRID_H) return;
-    if (cityGrid[row][col] !== 1) return;
-    if (cityGold < citySelected.cost) return;
-    if (citySoldiers.some(s => s.col === col && s.row === row)) return;
+    const no = text => { cityWord = { text, x: col*TILE + TILE/2, y: row*TILE + TILE/2, life: 70 }; };
+    if (citySoldiers.some(s => s.col === col && s.row === row)) return no('Somebody stands here');
+    if (!citySelected) return no('Pick a soldier below first');
+    if (cityGrid[row][col] !== 1) return no('Not on the road');
+    if (cityGold < citySelected.cost) return no('Not enough gold');
     cityGold -= citySelected.cost;
     citySoldiers.push({
       col, row,
@@ -541,9 +614,8 @@ canvas.addEventListener('click', e => {
       y: row*TILE + TILE/2,
       type: citySelected, hp: 100, maxHp: 100, fireTimer: 0,
     });
+    updateSoldierUI();
   }
-
-  if (screen === 'result') exitToWorldMap();
 });
 
 canvas.addEventListener('wheel', e => {
@@ -570,7 +642,7 @@ function startWave() {
       boss: isBoss,
     });
   }
-  flashWave(`⚠ WAVE ${cityWave}`, '#f44');
+  flashWave(`WAVE ${cityWave}`, '#f44');
 }
 
 function spawnZombie(data) {
@@ -596,7 +668,9 @@ function particle(x, y, color) {
 }
 
 function updateCity() {
-  if (cityResult) return;
+  if (cityResult || cityPaused) return;
+  if (cityWord && --cityWord.life <= 0) cityWord = null;
+  if (waitingForFirst()) return;
 
   cityGoldTick++;
   if (cityGoldTick >= 120) { cityGold += 15 + cityWave * 2; cityGoldTick = 0; }
@@ -628,6 +702,7 @@ function updateCity() {
   const exitPt = cityWaypoints[cityWaypoints.length-1];
   cityZombies.filter(z => z.escaped).forEach(() => {
     cityLives--;
+    cityHurt = 30;
     for (let i=0;i<5;i++) particle(exitPt.x, exitPt.y, '#f44');
   });
   cityZombies = cityZombies.filter(z => !z.escaped);
@@ -695,6 +770,8 @@ function updateCity() {
   cityParticles.forEach(p => { p.life--; p.x += p.vx; p.y += p.vy; });
   cityParticles = cityParticles.filter(p => p.life > 0);
 
+  if (cityHurt > 0) cityHurt--;
+
   // Lose check
   if (cityLives <= 0) {
     cityLives = 0;
@@ -709,8 +786,8 @@ function updateCity() {
   const allDone = cityZombies.length === 0 && citySpawnQueue.length === 0;
   if (!cityBetweenWaves && allDone) {
     cityBetweenWaves = true;
-    cityNextWaveDelay = 360;
-    if (cityWave < cityMaxWaves) flashWave(`✓ WAVE ${cityWave} CLEARED`, '#4f4');
+    cityNextWaveDelay = cityWave < cityMaxWaves ? 360 : 90;      // after the last one there is nothing to wait for
+    if (cityWave < cityMaxWaves) flashWave(`WAVE ${cityWave} CLEARED`, '#4f4');
   }
   if (cityBetweenWaves && allDone) {
     cityNextWaveDelay--;
@@ -732,17 +809,21 @@ function updateCity() {
 function showResultDialog() {
   screen = 'result';
   uiEl.classList.remove('show');
-  hudEl.classList.remove('show');
+  topbar.className = 'show';
+  waveMsgEl.style.display = 'none';
   const isWin = cityResult === 'win';
   const title = isWin ? 'CITY SAVED' : 'CITY LOST';
   const sub = `${city.name}, ${city.country}`;
   const body = isWin
     ? 'Your forces held the line.\nThe survivors have been evacuated.\nOne more city stands against the tide.'
     : 'The city has fallen.\nThe infected pour through the streets.\nThe outbreak spreads further.';
+  const held = isWin ? cityWave : cityWave - 1;      // the wave that broke through was not held
   showDialog(title, sub, body, [
-    { label: 'RETURN TO WORLD MAP', onClick: exitToWorldMap },
-  ]);
-  window.Sushi?.over({ wave: isWin ? cityWave : cityWave - 1 }, { into: '#dialogBox' });   // the wave that broke through was not held
+    ...(isWin ? [] : [{ label: 'TRY AGAIN', onClick: () => enterCity(activeCityId) }]),
+    { label: 'RETURN TO WORLD MAP', danger: !isWin, onClick: exitToWorldMap },
+  ], `Waves held: ${held} of ${cityMaxWaves}`);
+  dlgBtns.insertAdjacentHTML('afterend', '<div id="rank"></div>');
+  window.Sushi?.over({ wave: held }, { into: '#rank' });
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -970,7 +1051,7 @@ function paintCity(scale) {
       const tile = cityGrid[row][col];
       if (tile === 0) {
         // Road
-        ctx.fillStyle = '#181818';
+        ctx.fillStyle = '#201f1d';
         ctx.fillRect(px, py, TILE, TILE);
         // Dashed center line
         ctx.strokeStyle = 'rgba(150,130,60,0.15)';
@@ -1155,7 +1236,7 @@ function drawCityDefense() {
     }
     if (z.boss) {
       ctx.fillStyle = '#9f0';
-      ctx.font = 'bold 10px Courier New';
+      ctx.font = 'bold 14px "Courier New", monospace';
       ctx.textAlign = 'center';
       ctx.fillText('BOSS', z.x, z.y - r - 12);
     }
@@ -1188,21 +1269,28 @@ function drawCityDefense() {
     ctx.fill();
     ctx.globalAlpha = 1;
   });
+  if (cityWord) {
+    ctx.font = 'bold 17px "Courier New", monospace';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.fillStyle = '#ffd27a';
+    ctx.globalAlpha = Math.min(1, cityWord.life / 20);
+    const y = Math.max(20, cityWord.y - 34);
+    ctx.strokeText(cityWord.text, cityWord.x, y);
+    ctx.fillText(cityWord.text, cityWord.x, y);
+    ctx.globalAlpha = 1;
+  }
   ctx.restore();
 
-  // HUD
-  const nextSecs = Math.ceil(cityNextWaveDelay / 60);
-  hudEl.innerHTML = `
-    <div style="color:#cc3333;font-weight:bold;letter-spacing:2px;margin-bottom:4px">${city.name.toUpperCase()}</div>
-    <div style="color:#ffd700">💰 ${cityGold} gold</div>
-    <div style="color:#88aaff">📡 Wave ${cityWave}/${cityMaxWaves}</div>
-    <div style="color:#ff8888">❤ ${cityLives} lives</div>
-    ${cityBetweenWaves ? `<div style="color:#aaa;margin-top:4px">Next wave: ${nextSecs}s</div>` : `<div style="color:#ff6">⚔ WAVE ACTIVE</div>`}
-  `;
+  // A zombie got through: the edges light up
+  if (cityHurt > 0 && !cityResult) {
+    ctx.strokeStyle = `rgba(255,40,40,${cityHurt / 45})`;
+    ctx.lineWidth = 16;
+    ctx.strokeRect(0, 0, W, H);
+  }
 
   // Top bar
-  dayText.textContent = `☣ DEFENDING: ${city.name.toUpperCase()}`;
-  statusText.textContent = citySelected ? `Placing: ${citySelected.name} ($${citySelected.cost}) — ESC to cancel` : 'Select a soldier below, then click a building to deploy';
+  setText(dayText, `DEFENDING: ${city.name.toUpperCase()}`);
+  setText(statusText, citySelected ? `Placing: ${citySelected.name} ($${citySelected.cost}) — ESC to cancel` : 'Select a soldier below, then click a building to deploy');
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1211,7 +1299,7 @@ function drawCityDefense() {
 function update() {
   if (screen === 'intro') introFade = Math.min(1, introFade + 0.018);
   if (screen === 'worldmap') updateWorldMap();
-  if (screen === 'citydefense') updateCity();
+  if (screen === 'citydefense') { updateCity(); if (cityFast) updateCity(); }
 }
 
 function render() {
