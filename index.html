@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Last Stand — A Zombie Outbreak Story</title>
 <!-- the bar of sushigamelab.com: back, rankings, language, account. On any other site there is no such file, and the game plays without. -->
 <script src="/sushi.js" data-game="invasion" data-needs="computer"></script>
 <script src="zh.js"></script>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { background: #000; overflow: hidden; font-family: Georgia, serif; user-select: none; }
+body { background: #000; overflow: hidden; font-family: Georgia, 'PingFang SC', 'Microsoft YaHei', serif; user-select: none; }
 canvas { display: block; cursor: pointer; }
 #ui {
   position: fixed; bottom: 0; left: 0; right: 0; height: 100px;
   background: rgba(5,5,5,0.96); border-top: 1px solid #333;
-  display: none; align-items: center; padding: 8px 10px; gap: 8px;
+  display: none; align-items: center; padding: 8px 10px; gap: 8px; overflow-x: auto;
 }
 #ui.show { display: flex; }
 #stats {
@@ -44,7 +45,7 @@ canvas { display: block; cursor: pointer; }
 #dialog.show { display: flex; }
 #dialogBox {
   background: #0a0a0a; border: 1px solid #555;
-  padding: 30px 40px; border-radius: 8px; max-width: 560px;
+  padding: 30px clamp(16px, 4vw, 40px); border-radius: 8px; max-width: min(560px, 100vw - 24px);
   text-align: center; box-shadow: 0 0 60px rgba(200,50,50,0.3);
 }
 #dialogBox h2 { color: #fff; font-size: 30px; margin-bottom: 6px; letter-spacing: 2px; }
@@ -53,7 +54,7 @@ canvas { display: block; cursor: pointer; }
 #dialogBox button {
   padding: 10px 28px; font-size: 15px; cursor: pointer;
   background: #1a3a1a; border: 2px solid #4a9a4a; color: #8ce88c;
-  border-radius: 4px; margin: 4px; font-family: Georgia, serif; letter-spacing: 1px;
+  border-radius: 4px; margin: 4px; font-family: inherit; letter-spacing: 1px;
 }
 #dialogBox button:hover { background: #254a25; }
 #dialogBox button.danger { background: #3a1a1a; border-color: #9a4a4a; color: #e88c8c; }
@@ -78,7 +79,9 @@ canvas { display: block; cursor: pointer; }
 }
 #topbar button:hover { background: #2a2a2a; border-color: #888; }
 #topbar button[aria-pressed=true] { border-color: #ffd700; color: #ffd700; }
-#statusText { margin-left: auto; padding: 0 12px; color: #bbb; }
+#statusText { margin-left: auto; padding: 0 12px; color: #bbb; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#topbar > * { white-space: nowrap; flex-shrink: 0; }
+#topbar > #statusText { flex-shrink: 1; }
 .inCity, .onMap { display: none; }
 #topbar.city .inCity, #topbar.map .onMap { display: inline-block; }
 #topbar [hidden] { display: none !important; }
@@ -947,26 +950,28 @@ function drawIntro() {
 
   if (introStep === 0) {
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 78px Georgia, serif';
+    ctx.font = 'bold 78px Georgia, "PingFang SC", "Microsoft YaHei", serif';
     fitText(slide.t, W/2, H/2 - 40, room);
     ctx.fillStyle = '#ff6b6b';
-    ctx.font = slanted + '24px Georgia, serif';
+    ctx.font = slanted + '24px Georgia, "PingFang SC", "Microsoft YaHei", serif';
     fitText(slide.b, W/2, H/2 + 20, room);
   } else {
     ctx.fillStyle = '#ff5555';
-    ctx.font = "bold 50px 'Times New Roman', serif";      // the 0 of Georgia looks like an o
+    ctx.font = "bold 50px 'Times New Roman', 'PingFang SC', 'Microsoft YaHei', serif";      // the 0 of Georgia looks like an o
     fitText(slide.t, W/2, H/2 - 100, room);
     ctx.fillStyle = '#bbb';
-    ctx.font = slanted + '18px Georgia, serif';
+    ctx.font = slanted + '18px Georgia, "PingFang SC", "Microsoft YaHei", serif';
     fitText(slide.s, W/2, H/2 - 60, room);
     ctx.fillStyle = '#eee';
-    ctx.font = '22px Georgia, serif';
-    slide.b.split('\n').forEach((line, i) => fitText(line, W/2, H/2 + 10 + i * 36, room));
+    ctx.font = '22px Georgia, "PingFang SC", "Microsoft YaHei", serif';
+    const lines = slide.b.split('\n'), wide = Math.max(...lines.map(line => ctx.measureText(line).width));
+    if (wide > room) ctx.font = ctx.font.replace('22px', `${22 * room / wide}px`);      // all lines of one size
+    lines.forEach((line, i) => ctx.fillText(line, W/2, H/2 + 10 + i * 36));
   }
   if (introFade > 0.85) {
     const p = (Math.sin(Date.now()/600) + 1) / 2;
     ctx.fillStyle = `rgba(230,230,230,${0.7 + p * 0.3})`;
-    ctx.font = '20px Georgia, serif';
+    ctx.font = '20px Georgia, "PingFang SC", "Microsoft YaHei", serif';
     const label = introStep === 0 && warBegun() ? '[ click to go on with your war ]' : introStep < INTRO.length - 1 ? '[ click to continue ]' : '[ click to begin ]';
     fitText(label, W/2, H - 80, room);
   }
@@ -1043,7 +1048,7 @@ function drawWorldMap() {
 
     if (wCam.zoom > 0.34) {
       ctx.fillStyle = c.status==='attacked' ? '#ffb0b0' : c.status==='saved' ? '#9f9' : c.status==='fallen' ? '#d99' : '#e4e4e4';
-      ctx.font = `bold ${Math.max(14, 16 * wCam.zoom)}px Georgia, serif`;
+      ctx.font = `bold ${Math.max(14, 16 * wCam.zoom)}px Georgia, "PingFang SC", "Microsoft YaHei", serif`;
       ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,16,8,0.75)';
       ctx.textAlign = 'center';
       ctx.strokeText(c.name, sp.x, sp.y - dotR - 6);
@@ -1067,11 +1072,11 @@ function drawWorldMap() {
   ctx.fillRect(0, H - 78, W, 78);
   const pulse = (Math.sin(t*2) + 1) / 2;
   ctx.fillStyle = `rgba(255,140,140,${0.8 + pulse*0.2})`;
-  ctx.font = 'bold 18px Georgia, serif';
+  ctx.font = 'bold 18px Georgia, "PingFang SC", "Microsoft YaHei", serif';
   ctx.textAlign = 'center';
   fitText(hint, W/2, H - 44, W - 30);
   ctx.fillStyle = '#bbb';
-  ctx.font = '14px Georgia, serif';
+  ctx.font = '14px Georgia, "PingFang SC", "Microsoft YaHei", serif';
   ctx.fillText('Drag map to pan · Scroll to zoom', W/2, H - 18);
 
   // Update topbar
