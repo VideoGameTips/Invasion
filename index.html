@@ -103,7 +103,13 @@ canvas { display: block; cursor: pointer; }
 // ══════════════════════════════════════════════════════════════════════════
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
-function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+let W = 0, H = 0, sharp = 1;      // the size of the window, and how many dots of the screen make one of it
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  sharp = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(W * sharp); canvas.height = Math.round(H * sharp);
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+}
 resize();
 window.addEventListener('resize', resize);
 
@@ -252,10 +258,10 @@ const CITY_DEF = {
 // SOLDIER TYPES
 // ══════════════════════════════════════════════════════════════════════════
 const SOLDIERS = [
-  { id:'rifle',  name:'Rifleman',  cost:60,  dmg:22,  range:130, rate:45,  color:'#4af', desc:'Standard infantry' },
-  { id:'sniper', name:'Sniper',    cost:160, dmg:85,  range:260, rate:125, color:'#fa6', desc:'Long range' },
-  { id:'mg',     name:'MG Nest',   cost:220, dmg:11,  range:100, rate:7,   color:'#f55', desc:'Rapid fire' },
-  { id:'arty',   name:'Artillery', cost:500, dmg:140, range:320, rate:180, color:'#c6f', desc:'AOE', aoe:70 },
+  { id:'rifle',  name:'Rifleman',  cost:60,  dmg:22,  range:130, rate:45,  color:'#44aaff', desc:'Standard infantry' },
+  { id:'sniper', name:'Sniper',    cost:160, dmg:85,  range:260, rate:125, color:'#ffaa66', desc:'Long range' },
+  { id:'mg',     name:'MG Nest',   cost:220, dmg:11,  range:100, rate:7,   color:'#ff5555', desc:'Rapid fire' },
+  { id:'arty',   name:'Artillery', cost:500, dmg:140, range:320, rate:180, color:'#cc66ff', desc:'AOE', aoe:70 },
 ];
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -283,7 +289,6 @@ let activeCityId = null;
 let city = null;
 let cityGrid = null;
 let cityWaypoints = [];
-let cityOffset = { x:0, y:0 };
 let cityZombies = [], citySoldiers = [], cityBullets = [], cityParticles = [];
 let cityGold = 600, cityWave = 0, cityMaxWaves = 6, cityLives = 20;
 let cityWaveTimer = 0;
@@ -364,7 +369,20 @@ function buildGrid(waypoints) {
 }
 
 function wpToPixel(wp) {
-  return { x: cityOffset.x + wp.col*TILE + TILE/2, y: cityOffset.y + wp.row*TILE + TILE/2 };
+  return { x: wp.col*TILE + TILE/2, y: wp.row*TILE + TILE/2 };
+}
+
+// Where the city is on the screen: as big as fits between the top bar and the soldiers, at any size of the window.
+// The fight itself always counts in the same 1000 × 600.
+const TOP_ROOM = 44;
+function cityView() {
+  const bottom = uiEl.offsetHeight || 100, cityW = GRID_W * TILE, cityH = GRID_H * TILE;
+  const s = Math.max(0.25, Math.min(1.8, (W - 150) / cityW, (H - TOP_ROOM - bottom - 8) / cityH));
+  return { s, x: (W - cityW * s) / 2, y: TOP_ROOM + (H - TOP_ROOM - bottom - cityH * s) / 2 };
+}
+function tileAt(mx, my) {
+  const v = cityView();
+  return { col: Math.floor((mx - v.x) / v.s / TILE), row: Math.floor((my - v.y) / v.s / TILE) };
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -375,9 +393,6 @@ function enterCity(cityId) {
   city = CITY_DEF[cityId];
   cityGrid = buildGrid(city.waypoints);
 
-  const cityW = GRID_W * TILE, cityH = GRID_H * TILE;
-  cityOffset.x = Math.floor((canvas.width - cityW) / 2);
-  cityOffset.y = Math.floor((canvas.height - 100 - cityH) / 2) + 20;
   cityWaypoints = city.waypoints.map(wpToPixel);
 
   cityZombies = []; citySoldiers = []; cityBullets = []; cityParticles = [];
@@ -514,8 +529,7 @@ canvas.addEventListener('click', e => {
   }
 
   if (screen === 'citydefense' && !cityResult && citySelected) {
-    const col = Math.floor((mx - cityOffset.x) / TILE);
-    const row = Math.floor((my - cityOffset.y) / TILE);
+    const { col, row } = tileAt(mx, my);
     if (col < 0 || col >= GRID_W || row < 0 || row >= GRID_H) return;
     if (cityGrid[row][col] !== 1) return;
     if (cityGold < citySelected.cost) return;
@@ -523,8 +537,8 @@ canvas.addEventListener('click', e => {
     cityGold -= citySelected.cost;
     citySoldiers.push({
       col, row,
-      x: cityOffset.x + col*TILE + TILE/2,
-      y: cityOffset.y + row*TILE + TILE/2,
+      x: col*TILE + TILE/2,
+      y: row*TILE + TILE/2,
       type: citySelected, hp: 100, maxHp: 100, fireTimer: 0,
     });
   }
@@ -748,7 +762,7 @@ function updateWorldMap() {
 // DRAWING
 // ══════════════════════════════════════════════════════════════════════════
 function wm2s(x, y) {
-  return { x: (x - wCam.x) * wCam.zoom + canvas.width/2, y: (y - wCam.y) * wCam.zoom + canvas.height/2 };
+  return { x: (x - wCam.x) * wCam.zoom + W/2, y: (y - wCam.y) * wCam.zoom + H/2 };
 }
 
 function drawWorldContinents(alpha = 1) {
@@ -773,7 +787,7 @@ function drawWorldContinents(alpha = 1) {
 
 function drawIntro() {
   ctx.fillStyle = '#020502';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillRect(0,0,W,H);
 
   // Dim world map in background
   ctx.save();
@@ -792,24 +806,24 @@ function drawIntro() {
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 78px Georgia';
     ctx.textAlign = 'center';
-    ctx.fillText(slide.t, canvas.width/2, canvas.height/2 - 40);
+    ctx.fillText(slide.t, W/2, H/2 - 40);
     ctx.fillStyle = '#aa3333';
     ctx.font = 'italic 22px Georgia';
-    ctx.fillText(slide.b, canvas.width/2, canvas.height/2 + 20);
+    ctx.fillText(slide.b, W/2, H/2 + 20);
   } else {
     ctx.fillStyle = '#cc3333';
     ctx.font = 'bold 46px Georgia';
     ctx.textAlign = 'center';
-    ctx.fillText(slide.t, canvas.width/2, canvas.height/2 - 100);
+    ctx.fillText(slide.t, W/2, H/2 - 100);
     if (slide.s) {
       ctx.fillStyle = '#999';
       ctx.font = 'italic 17px Georgia';
-      ctx.fillText(slide.s, canvas.width/2, canvas.height/2 - 65);
+      ctx.fillText(slide.s, W/2, H/2 - 65);
     }
     ctx.fillStyle = '#ddd';
     ctx.font = '20px Georgia';
     slide.b.split('\n').forEach((line, i) => {
-      ctx.fillText(line, canvas.width/2, canvas.height/2 + 10 + i * 32);
+      ctx.fillText(line, W/2, H/2 + 10 + i * 32);
     });
   }
   if (introFade > 0.85) {
@@ -818,7 +832,7 @@ function drawIntro() {
     ctx.font = '15px Georgia';
     ctx.textAlign = 'center';
     const label = introStep < INTRO.length - 1 ? '[ click to continue ]' : '[ click to begin ]';
-    ctx.fillText(label, canvas.width/2, canvas.height - 80);
+    ctx.fillText(label, W/2, H - 80);
   }
   ctx.restore();
 }
@@ -835,7 +849,7 @@ function advanceIntro() {
 
 function drawWorldMap() {
   ctx.fillStyle = '#0a1e30';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillRect(0,0,W,H);
   drawWorldContinents();
 
   // Lat/lon grid
@@ -843,11 +857,11 @@ function drawWorldMap() {
   ctx.lineWidth = 0.5;
   for (let lon = -180; lon <= 180; lon += 30) {
     const sx = wm2s(ll(lon,0).x, 0).x;
-    ctx.beginPath(); ctx.moveTo(sx, 40); ctx.lineTo(sx, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx, 40); ctx.lineTo(sx, H); ctx.stroke();
   }
   for (let lat = -60; lat <= 60; lat += 30) {
     const sy = wm2s(0, ll(0,lat).y).y;
-    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(canvas.width, sy); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke();
   }
 
   const t = Date.now() / 1000;
@@ -920,10 +934,10 @@ function drawWorldMap() {
     ctx.fillStyle = `rgba(255,100,100,${0.5 + pulse*0.3})`;
     ctx.font = '15px Georgia';
     ctx.textAlign = 'center';
-    ctx.fillText('▼ Click the pulsing red city (Kinshasa) to defend it ▼', canvas.width/2, canvas.height - 60);
+    ctx.fillText('▼ Click the pulsing red city (Kinshasa) to defend it ▼', W/2, H - 60);
     ctx.fillStyle = 'rgba(200,200,200,0.5)';
     ctx.font = '12px Georgia';
-    ctx.fillText('Drag map to pan · Scroll to zoom', canvas.width/2, canvas.height - 35);
+    ctx.fillText('Drag map to pan · Scroll to zoom', W/2, H - 35);
   }
 
   // Update topbar
@@ -939,21 +953,20 @@ function drawWorldMap() {
 // ══════════════════════════════════════════════════════════════════════════
 const BUILDING_COLORS = ['#2a2e22','#262b1e','#2d3525','#28301a','#222a1c','#30322a'];
 
-function drawCityDefense() {
-  const ox = cityOffset.x, oy = cityOffset.y;
-
-  // Deep dark bg
-  ctx.fillStyle = '#070707';
-  ctx.fillRect(0,0,canvas.width,canvas.height);
-
-  // Outer glow for city area
-  ctx.fillStyle = '#0a0a0a';
-  ctx.fillRect(ox - 30, oy - 30, GRID_W*TILE + 60, GRID_H*TILE + 60);
-
+// The streets and buildings never change during a fight: painted once, then used as a picture.
+let cityPicture = null, cityPictureOf = '';
+function paintCity(scale) {
+  const of = `${activeCityId} ${scale}`;
+  if (cityPictureOf === of) return cityPicture;
+  cityPictureOf = of;
+  cityPicture ||= document.createElement('canvas');
+  cityPicture.width = Math.ceil(GRID_W * TILE * scale); cityPicture.height = Math.ceil(GRID_H * TILE * scale);
+  const ctx = cityPicture.getContext('2d');
+  ctx.scale(scale, scale);
   // Draw tiles
   for (let row = 0; row < GRID_H; row++) {
     for (let col = 0; col < GRID_W; col++) {
-      const px = ox + col*TILE, py = oy + row*TILE;
+      const px = col*TILE, py = row*TILE;
       const tile = cityGrid[row][col];
       if (tile === 0) {
         // Road
@@ -1018,7 +1031,7 @@ function drawCityDefense() {
       ctx.save();
       ctx.translate(ax, ay);
       ctx.rotate(angle);
-      ctx.fillStyle = 'rgba(220,60,60,0.22)';
+      ctx.fillStyle = 'rgba(220,60,60,0.45)';
       ctx.beginPath();
       ctx.moveTo(-6, -4); ctx.lineTo(5, 0); ctx.lineTo(-6, 4);
       ctx.closePath();
@@ -1027,36 +1040,47 @@ function drawCityDefense() {
     }
   }
 
-  // Entry / Exit markers
+  return cityPicture;
+}
+
+function drawCityDefense() {
+  const v = cityView(), cityW = GRID_W * TILE, cityH = GRID_H * TILE;
+
+  // Deep dark bg
+  ctx.fillStyle = '#070707';
+  ctx.fillRect(0,0,W,H);
+
+  ctx.save();
+  ctx.translate(v.x, v.y);
+  ctx.scale(v.s, v.s);
+  ctx.drawImage(paintCity(v.s * sharp), 0, 0, cityW, cityH);
+
+  // Entry / Exit markers, outside the grid
   const entry = cityWaypoints[0], exit = cityWaypoints[cityWaypoints.length-1];
-  // Spawn arrow (outside grid)
-  ctx.fillStyle = 'rgba(255,60,60,0.8)';
-  ctx.font = 'bold 13px Courier New';
+  ctx.fillStyle = '#ff6b6b';
+  ctx.font = 'bold 15px "Courier New", monospace';
   ctx.textAlign = 'center';
-  ctx.fillText('SPAWN', entry.x, entry.y - 24);
-  ctx.fillText('▼', entry.x, entry.y - 8);
-  // Exit marker
-  ctx.fillStyle = 'rgba(255,60,60,0.8)';
-  ctx.fillText('DANGER ZONE', exit.x, exit.y - 24);
-  ctx.fillText('←', exit.x + 16, exit.y + 4);
+  ctx.fillText('SPAWN', entry.x + 22, entry.y - 14);
+  ctx.fillText('◀', entry.x, entry.y + 6);
+  ctx.fillText('DANGER ZONE', exit.x - 26, exit.y - 14);
+  ctx.fillText('◀', exit.x + 8, exit.y + 6);
 
   // City border
   ctx.strokeStyle = '#333';
   ctx.lineWidth = 2;
-  ctx.strokeRect(ox, oy, GRID_W*TILE, GRID_H*TILE);
+  ctx.strokeRect(0, 0, cityW, cityH);
 
   // Hover preview
   if (citySelected && !cityResult) {
-    const col = Math.floor((mouseX - ox) / TILE);
-    const row = Math.floor((mouseY - oy) / TILE);
+    const { col, row } = tileAt(mouseX, mouseY);
     if (col >= 0 && col < GRID_W && row >= 0 && row < GRID_H) {
-      const px = ox + col*TILE + TILE/2, py = oy + row*TILE + TILE/2;
+      const px = col*TILE + TILE/2, py = row*TILE + TILE/2;
       const valid = cityGrid[row][col] === 1
         && !citySoldiers.some(s => s.col === col && s.row === row)
         && cityGold >= citySelected.cost;
       // Tile highlight
       ctx.fillStyle = valid ? 'rgba(80,255,80,0.18)' : 'rgba(255,80,80,0.18)';
-      ctx.fillRect(ox + col*TILE, oy + row*TILE, TILE, TILE);
+      ctx.fillRect(col*TILE, row*TILE, TILE, TILE);
       // Range ring
       ctx.beginPath();
       ctx.arc(px, py, citySelected.range, 0, Math.PI*2);
@@ -1164,6 +1188,7 @@ function drawCityDefense() {
     ctx.fill();
     ctx.globalAlpha = 1;
   });
+  ctx.restore();
 
   // HUD
   const nextSecs = Math.ceil(cityNextWaveDelay / 60);
@@ -1190,7 +1215,7 @@ function update() {
 }
 
 function render() {
-  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.setTransform(sharp, 0, 0, sharp, 0, 0);
   if (screen === 'intro') drawIntro();
   else if (screen === 'worldmap') drawWorldMap();
   else if (screen === 'citydefense') drawCityDefense();
@@ -1198,7 +1223,7 @@ function render() {
     // Backdrop: dimmed city
     if (city) drawCityDefense();
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillRect(0,0,W,H);
   }
 }
 
