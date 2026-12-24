@@ -48,8 +48,8 @@ canvas { display: block; cursor: pointer; }
   text-align: center; box-shadow: 0 0 60px rgba(200,50,50,0.3);
 }
 #dialogBox h2 { color: #fff; font-size: 30px; margin-bottom: 6px; letter-spacing: 2px; }
-#dialogBox .sub { color: #888; font-size: 14px; margin-bottom: 18px; font-style: italic; }
-#dialogBox .story { color: #ccc; font-size: 15px; line-height: 1.8; margin-bottom: 24px; white-space: pre-line; }
+#dialogBox .sub { color: #aaa; font-size: 14px; margin-bottom: 18px; font-style: italic; }
+#dialogBox .story { color: #ccc; font-size: 16px; line-height: 1.8; margin-bottom: 24px; white-space: pre-line; }
 #dialogBox button {
   padding: 10px 28px; font-size: 15px; cursor: pointer;
   background: #1a3a1a; border: 2px solid #4a9a4a; color: #8ce88c;
@@ -81,17 +81,20 @@ canvas { display: block; cursor: pointer; }
 #statusText { margin-left: auto; padding: 0 12px; color: #bbb; }
 .inCity, .onMap { display: none; }
 #topbar.city .inCity, #topbar.map .onMap { display: inline-block; }
+#topbar [hidden] { display: none !important; }
 #dialogBox .note { color: #ffd700; font: bold 16px 'Courier New', monospace; margin: -8px 0 20px; }
 #dialogBox .note:empty { display: none; }
 #sushi-ticket { margin-top: 18px; }
+:lang(zh) #dialogBox .sub { font-style: normal; }
 .day { color: #cc3333; font-weight: bold; letter-spacing: 2px; font-size: 14px; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="topbar">
-  <span class="day" id="dayText">☣ DAY 0</span>
+  <span class="day" id="dayText">DAY 0</span>
   <span id="statusText"></span>
+  <button type="button" class="onMap" id="againBtn" hidden>New war</button>
   <button type="button" class="inCity" id="speedBtn" aria-pressed="false">2× speed</button>
   <button type="button" class="inCity" id="pauseBtn">Pause</button>
 </div>
@@ -183,6 +186,26 @@ const WORLD_CITIES = [
 ];
 WORLD_CITIES.forEach(c => Object.assign(c, ll(c.lon, c.lat)));
 
+// The war so far is kept in this browser: which day it is, which cities were saved and lost.
+const KEPT = 'invasion-campaign';
+function keepWar() {
+  const cities = {};
+  WORLD_CITIES.forEach(c => { if (c.status === 'saved' || c.status === 'fallen') cities[c.id] = c.status; });
+  try { localStorage.setItem(KEPT, JSON.stringify({ day: worldDay, cities })); } catch { /* storage blocked: the war lasts as long as the page */ }
+}
+function setWar(day, cities) {
+  worldDay = day; worldTimer = 0;
+  WORLD_CITIES.forEach(c => { c.status = ['saved', 'fallen'].includes(cities[c.id]) ? cities[c.id] : day >= c.day ? 'attacked' : 'safe'; });
+}
+function loadWar() {
+  try {
+    const { day, cities } = JSON.parse(localStorage.getItem(KEPT));
+    if (Number.isInteger(day) && day >= 0 && cities && typeof cities === 'object') setWar(Math.min(day, 999), cities);
+  } catch { /* nothing kept, or not readable: a new war */ }
+}
+const warBegun = () => WORLD_CITIES.some(c => c.status === 'saved' || c.status === 'fallen');
+const count = status => WORLD_CITIES.filter(c => c.status === status).length;
+
 // ══════════════════════════════════════════════════════════════════════════
 // CITY DEFENSE DATA
 // ══════════════════════════════════════════════════════════════════════════
@@ -204,7 +227,7 @@ const CITY_DEF = {
   },
   lagos: {
     name:'Lagos', country:'Nigeria', pop:'15 million',
-    flavor:"21 million souls crammed between lagoon and sea.\nThe horde came through the markets.\nStreets are narrow. Keep them bottlenecked.",
+    flavor:"15 million souls crammed between lagoon and sea.\nThe horde came through the markets.\nStreets are narrow. Keep them bottlenecked.",
     waypoints:[{col:20,row:8},{col:14,row:8},{col:14,row:2},{col:9,row:2},{col:9,row:5},{col:4,row:5},{col:4,row:11},{col:-1,row:11}],
     waves:8, diff:1.35,
   },
@@ -290,9 +313,10 @@ const INTRO = [
 ];
 
 // World map view
-let wCam = { x: MAP_W/2 + 200, y: MAP_H/2, zoom: 0.45 };
+let wCam = { x: MAP_W/2 + 200, y: MAP_H/2, zoom: Math.max(0.45, Math.min(1, W / 2850)) };
 let worldDay = 0;
 let worldTimer = 0;
+loadWar();
 
 // City defense state
 let activeCityId = null;
@@ -328,6 +352,8 @@ const dlgNote = document.getElementById('dNote');
 const dlgBtns = document.getElementById('dBtns');
 const speedBtn = document.getElementById('speedBtn');
 const pauseBtn = document.getElementById('pauseBtn');
+const againBtn = document.getElementById('againBtn');
+againBtn.onclick = askNewWar;
 const waveMsgEl = document.getElementById('waveMsg');
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -367,10 +393,26 @@ function openCityDialog(cityId) {
     `${def.country} — Population: ${def.pop}`,
     def.flavor,
     [
-      { label: 'DEPLOY FORCES', onClick: () => enterCity(cityId) },
+      { label: WORLD_CITIES.find(c => c.id === cityId).status === 'fallen' ? 'TAKE IT BACK' : 'DEPLOY FORCES', onClick: () => enterCity(cityId) },
       { label: 'BACK TO MAP', danger: true, onClick: hideDialog },
     ]
   );
+}
+
+// Every city has had its fight.
+function openEnding() {
+  const saved = count('saved'), all = saved === WORLD_CITIES.length;
+  showDialog(all ? 'THE WORLD IS SAVED' : 'THE LAST CITY HAS FOUGHT', `DAY ${worldDay}`,
+    all ? 'Twelve cities. Not one was given up.\nThe streets are quiet again.\nThank you, Commander.' : 'The cities you saved are still standing.\nThe others can be taken back:\nclick a fallen city on the map.', [
+      { label: all ? 'LOOK AT THE MAP' : 'BACK TO MAP', onClick: hideDialog },
+      { label: 'START A NEW WAR', danger: true, onClick: askNewWar },
+    ], `Cities saved: ${saved} of ${WORLD_CITIES.length}`);
+}
+function askNewWar() {
+  showDialog('START A NEW WAR?', '', 'All twelve cities begin again from day 0.\nYour places on the rankings stay.', [
+    { label: 'NO, GO ON', onClick: hideDialog },
+    { label: 'START AGAIN', danger: true, onClick: () => { setWar(0, {}); keepWar(); hideDialog(); } },
+  ]);
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -443,6 +485,7 @@ function exitToWorldMap() {
   topbar.className = 'show map';
   waveMsgEl.style.display = 'none';
   hideDialog();
+  if (cityResult && !count('attacked') && !count('safe')) openEnding();
 }
 
 function pauseCity() {
@@ -580,6 +623,17 @@ window.addEventListener('mouseup', e => {      // also when the button is let go
   }
 });
 
+// The city to fight for that is closest to the mouse
+function cityNear(mx, my) {
+  let best = null, near = 30;
+  for (const c of WORLD_CITIES) {
+    if (c.status !== 'attacked' && c.status !== 'fallen') continue;
+    const sp = wm2s(c.x, c.y), d = Math.hypot(sp.x - mx, sp.y - my);
+    if (d < near) { near = d; best = c; }
+  }
+  return best;
+}
+
 canvas.addEventListener('click', e => {
   if (dlgEl.classList.contains('show')) return;
   const r = canvas.getBoundingClientRect();
@@ -589,13 +643,8 @@ canvas.addEventListener('click', e => {
 
   if (screen === 'worldmap') {
     if (wDragMoved) return;
-    for (const c of WORLD_CITIES) {
-      const sp = wm2s(c.x, c.y);
-      if (Math.hypot(sp.x - mx, sp.y - my) < 18 && c.status === 'attacked' && CITY_DEF[c.id]) {
-        openCityDialog(c.id);
-        return;
-      }
-    }
+    const c = cityNear(mx, my);
+    if (c) openCityDialog(c.id);
     return;
   }
 
@@ -621,7 +670,7 @@ canvas.addEventListener('click', e => {
 canvas.addEventListener('wheel', e => {
   if (screen !== 'worldmap') return;
   e.preventDefault();
-  const f = e.deltaY > 0 ? 0.9 : 1.11;
+  const f = Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) * 0.0011);      // a touchpad sends many small ones
   wCam.zoom = Math.max(0.3, Math.min(2.0, wCam.zoom * f));
 }, { passive: false });
 
@@ -778,6 +827,7 @@ function updateCity() {
     cityResult = 'lose';
     const wc = WORLD_CITIES.find(c => c.id === activeCityId);
     if (wc) wc.status = 'fallen';
+    keepWar();
     showResultDialog();
     return;
   }
@@ -796,6 +846,7 @@ function updateCity() {
         cityResult = 'win';
         const wc = WORLD_CITIES.find(c => c.id === activeCityId);
         if (wc) wc.status = 'saved';
+        keepWar();
         showResultDialog();
         return;
       }
@@ -830,12 +881,16 @@ function showResultDialog() {
 // WORLD MAP LOGIC
 // ══════════════════════════════════════════════════════════════════════════
 function updateWorldMap() {
-  worldTimer++;
-  if (worldTimer % 300 === 0) {
+  if (dlgEl.classList.contains('show')) return;
+  if (!count('attacked') && !count('safe')) return;      // it is over
+  worldTimer += count('attacked') ? 1 : 10;              // nobody to help: the days fly
+  if (worldTimer >= 300) {
+    worldTimer = 0;
     worldDay++;
     WORLD_CITIES.forEach(c => {
       if (c.status === 'safe' && worldDay >= c.day) c.status = 'attacked';
     });
+    if (warBegun()) keepWar();
   }
 }
 
@@ -866,54 +921,54 @@ function drawWorldContinents(alpha = 1) {
   });
 }
 
+// A line that never runs off a narrow window
+function fitText(text, x, y, room) {
+  const wide = ctx.measureText(text).width;
+  if (wide <= room) return ctx.fillText(text, x, y);
+  ctx.save(); ctx.translate(x, y); ctx.scale(room / wide, room / wide); ctx.fillText(text, 0, 0); ctx.restore();
+}
+
 function drawIntro() {
   ctx.fillStyle = '#020502';
   ctx.fillRect(0,0,W,H);
 
   // Dim world map in background
-  ctx.save();
-  ctx.globalAlpha = 0.08;
   const savedZ = wCam.zoom, savedX = wCam.x, savedY = wCam.y;
   wCam.zoom = 0.3; wCam.x = MAP_W/2; wCam.y = MAP_H/2;
-  drawWorldContinents();
+  drawWorldContinents(0.25);
   wCam.zoom = savedZ; wCam.x = savedX; wCam.y = savedY;
-  ctx.restore();
 
   ctx.save();
   ctx.globalAlpha = introFade;
-  const slide = INTRO[introStep];
+  const slide = INTRO[introStep], room = W - 30;
+  // Chinese has no slanted letters
+  const slanted = window.Sushi?.lang === 'zh' ? '' : 'italic ';
+  ctx.textAlign = 'center';
 
   if (introStep === 0) {
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 78px Georgia';
-    ctx.textAlign = 'center';
-    ctx.fillText(slide.t, W/2, H/2 - 40);
-    ctx.fillStyle = '#aa3333';
-    ctx.font = 'italic 22px Georgia';
-    ctx.fillText(slide.b, W/2, H/2 + 20);
+    ctx.font = 'bold 78px Georgia, serif';
+    fitText(slide.t, W/2, H/2 - 40, room);
+    ctx.fillStyle = '#ff6b6b';
+    ctx.font = slanted + '24px Georgia, serif';
+    fitText(slide.b, W/2, H/2 + 20, room);
   } else {
-    ctx.fillStyle = '#cc3333';
-    ctx.font = 'bold 46px Georgia';
-    ctx.textAlign = 'center';
-    ctx.fillText(slide.t, W/2, H/2 - 100);
-    if (slide.s) {
-      ctx.fillStyle = '#999';
-      ctx.font = 'italic 17px Georgia';
-      ctx.fillText(slide.s, W/2, H/2 - 65);
-    }
-    ctx.fillStyle = '#ddd';
-    ctx.font = '20px Georgia';
-    slide.b.split('\n').forEach((line, i) => {
-      ctx.fillText(line, W/2, H/2 + 10 + i * 32);
-    });
+    ctx.fillStyle = '#ff5555';
+    ctx.font = "bold 50px 'Times New Roman', serif";      // the 0 of Georgia looks like an o
+    fitText(slide.t, W/2, H/2 - 100, room);
+    ctx.fillStyle = '#bbb';
+    ctx.font = slanted + '18px Georgia, serif';
+    fitText(slide.s, W/2, H/2 - 60, room);
+    ctx.fillStyle = '#eee';
+    ctx.font = '22px Georgia, serif';
+    slide.b.split('\n').forEach((line, i) => fitText(line, W/2, H/2 + 10 + i * 36, room));
   }
   if (introFade > 0.85) {
     const p = (Math.sin(Date.now()/600) + 1) / 2;
-    ctx.fillStyle = `rgba(160,160,160,${0.4 + p * 0.4})`;
-    ctx.font = '15px Georgia';
-    ctx.textAlign = 'center';
-    const label = introStep < INTRO.length - 1 ? '[ click to continue ]' : '[ click to begin ]';
-    ctx.fillText(label, W/2, H - 80);
+    ctx.fillStyle = `rgba(230,230,230,${0.7 + p * 0.3})`;
+    ctx.font = '20px Georgia, serif';
+    const label = introStep === 0 && warBegun() ? '[ click to go on with your war ]' : introStep < INTRO.length - 1 ? '[ click to continue ]' : '[ click to begin ]';
+    fitText(label, W/2, H - 80, room);
   }
   ctx.restore();
 }
@@ -921,10 +976,11 @@ function drawIntro() {
 function advanceIntro() {
   introFade = 0;
   introStep++;
-  if (introStep >= INTRO.length) {
+  if (introStep >= INTRO.length || (introStep === 1 && warBegun())) {      // who has heard the story goes straight to the map
     introStep = 0;
     screen = 'worldmap';
-    topbar.classList.add('show');
+    topbar.className = 'show map';
+    if (!count('attacked') && !count('safe')) openEnding();
   }
 }
 
@@ -950,7 +1006,6 @@ function drawWorldMap() {
   // Cities
   WORLD_CITIES.forEach(c => {
     const sp = wm2s(c.x, c.y);
-    const hasDef = !!CITY_DEF[c.id];
 
     if (c.status === 'attacked') {
       const pulse = (Math.sin(t*3) + 1) / 2;
@@ -986,47 +1041,44 @@ function drawWorldMap() {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    if (wCam.zoom > 0.38) {
-      ctx.fillStyle = c.status==='attacked' ? '#f88' : c.status==='saved' ? '#8f8' : c.status==='fallen' ? '#844' : '#bbb';
-      ctx.font = `${Math.max(10, 12 * wCam.zoom)}px Georgia`;
+    if (wCam.zoom > 0.34) {
+      ctx.fillStyle = c.status==='attacked' ? '#ffb0b0' : c.status==='saved' ? '#9f9' : c.status==='fallen' ? '#d99' : '#e4e4e4';
+      ctx.font = `bold ${Math.max(14, 16 * wCam.zoom)}px Georgia, serif`;
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8,16,8,0.75)';
       ctx.textAlign = 'center';
-      ctx.fillText(c.name, sp.x, sp.y - dotR - 4);
-      if (c.status === 'attacked' && hasDef) {
-        ctx.fillStyle = '#f44';
-        ctx.font = `${Math.max(9, 10 * wCam.zoom)}px 'Courier New'`;
-        ctx.fillText('⚠ UNDER ATTACK', sp.x, sp.y + dotR + 14);
-      }
-      if (c.status === 'fallen') {
-        ctx.fillStyle = '#733';
-        ctx.font = `${Math.max(9, 10 * wCam.zoom)}px 'Courier New'`;
-        ctx.fillText('FALLEN', sp.x, sp.y + dotR + 14);
-      }
-      if (c.status === 'saved') {
-        ctx.fillStyle = '#4f4';
-        ctx.font = `${Math.max(9, 10 * wCam.zoom)}px 'Courier New'`;
-        ctx.fillText('SAVED', sp.x, sp.y + dotR + 14);
+      ctx.strokeText(c.name, sp.x, sp.y - dotR - 6);
+      ctx.fillText(c.name, sp.x, sp.y - dotR - 6);
+      const [word, color] = { attacked: ['UNDER ATTACK', '#ff7070'], fallen: ['FALLEN', '#e08080'], saved: ['SAVED', '#6f6'] }[c.status] || [];
+      if (word) {
+        ctx.font = `bold ${Math.max(13, 13 * wCam.zoom)}px 'Courier New', monospace`;
+        ctx.strokeText(word, sp.x, sp.y + dotR + 16);
+        ctx.fillStyle = color;
+        ctx.fillText(word, sp.x, sp.y + dotR + 16);
       }
     }
   });
 
-  // Hint
-  if (wCam.zoom < 0.5 && worldDay < 2) {
-    const pulse = (Math.sin(t*2) + 1) / 2;
-    ctx.fillStyle = `rgba(255,100,100,${0.5 + pulse*0.3})`;
-    ctx.font = '15px Georgia';
-    ctx.textAlign = 'center';
-    ctx.fillText('▼ Click the pulsing red city (Kinshasa) to defend it ▼', W/2, H - 60);
-    ctx.fillStyle = 'rgba(200,200,200,0.5)';
-    ctx.font = '12px Georgia';
-    ctx.fillText('Drag map to pan · Scroll to zoom', W/2, H - 35);
-  }
+  // Hint: what to do now
+  const coming = WORLD_CITIES.filter(c => c.status === 'safe').sort((a, b) => a.day - b.day)[0];
+  const hint = count('attacked') ? (warBegun() || worldDay >= 3 ? '▼ Click a red city to defend it ▼' : '▼ Click the pulsing red city (Kinshasa) to defend it ▼')
+    : coming ? `Quiet for now. The zombies reach ${coming.name} on day ${coming.day}.`
+    : count('fallen') ? 'Click a fallen city to take it back' : 'Every city is saved';
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, H - 78, W, 78);
+  const pulse = (Math.sin(t*2) + 1) / 2;
+  ctx.fillStyle = `rgba(255,140,140,${0.8 + pulse*0.2})`;
+  ctx.font = 'bold 18px Georgia, serif';
+  ctx.textAlign = 'center';
+  fitText(hint, W/2, H - 44, W - 30);
+  ctx.fillStyle = '#bbb';
+  ctx.font = '14px Georgia, serif';
+  ctx.fillText('Drag map to pan · Scroll to zoom', W/2, H - 18);
 
   // Update topbar
-  const fallen = WORLD_CITIES.filter(c => c.status==='fallen').length;
-  const saved = WORLD_CITIES.filter(c => c.status==='saved').length;
-  const attacked = WORLD_CITIES.filter(c => c.status==='attacked').length;
-  dayText.textContent = `☣ DAY ${worldDay}`;
-  statusText.innerHTML = `<span style="color:#f44">Fallen: ${fallen}</span> &nbsp;·&nbsp; <span style="color:#4f4">Saved: ${saved}</span> &nbsp;·&nbsp; <span style="color:#fa4">Under Attack: ${attacked}</span>`;
+  againBtn.hidden = !warBegun();
+  setText(dayText, `DAY ${worldDay}`);
+  setText(statusText, `Fallen: ${count('fallen')} · Saved: ${count('saved')} · Under Attack: ${count('attacked')}`);
+  canvas.style.cursor = wDragging ? 'grabbing' : cityNear(mouseX, mouseY) ? 'pointer' : 'grab';
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1125,6 +1177,7 @@ function paintCity(scale) {
 }
 
 function drawCityDefense() {
+  canvas.style.cursor = 'pointer';
   const v = cityView(), cityW = GRID_W * TILE, cityH = GRID_H * TILE;
 
   // Deep dark bg
