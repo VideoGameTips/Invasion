@@ -15,7 +15,7 @@
     '9 million': '900 万', '37 million': '3700 万', '8 million': '800 万', '12 million': '1200 万', '5 million': '500 万',
 
     // the story at the beginning: every line is a text of its own
-    'Last Stand — A Zombie Outbreak Story': '丧尸入侵', 'LAST STAND': '丧尸入侵', 'A zombie outbreak story.': '守住最后的城市',
+    'Invasion · 丧尸入侵': '丧尸入侵', 'LAST STAND': '丧尸入侵', 'A zombie outbreak story.': '守住最后的城市',
     'DAY {0}': '第 {0} 天', '[ click to continue ]': '[ 点一下继续 ]', '[ click to begin ]': '[ 点一下开始 ]', '[ click to go on with your war ]': '[ 点一下接着玩 ]',
     'Kinshasa, DR Congo': '刚果（金），金沙萨', 'A nurse at Mama Yemo Hospital reports patients': '医院里的一个护士报告说，', 'with unusual aggression and bite wounds.': '有些病人特别凶，身上还有咬伤。', 'She is the first victim.': '她成了第一个受害的人。',
     'Central Africa': '非洲中部', 'The WHO declares a Public Health Emergency.': '世界卫生组织宣布：情况紧急。', 'Hospitals overwhelmed. Communications failing.': '医院挤满了人，电话也打不通。', 'The dead do not stay dead.': '倒下的人，又站了起来。',
